@@ -1,0 +1,209 @@
+--- a/src/document_core/commands/table_ops.rs
++++ b/src/document_core/commands/table_ops.rs
+@@ -2529,6 +2529,142 @@
+         }
+     }
+ 
++    /// Experimental nested structural edit. Until the path-aware PDF paint,
++    /// zone and mixed-control proofs exist, accept only a plain rectangular
++    /// table and fail before changing anything else.
++    pub(super) fn mutate_plain_table_by_cell_path_native(
++        &mut self,
++        section_idx: usize,
++        parent_para_idx: usize,
++        path: &[(usize, usize, usize)],
++        edit: super::border_paint_structure::StructureEdit,
++    ) -> Result<String, HwpError> {
++        use super::border_paint_structure::StructureEdit;
++        let &(control_idx, _, _) = path.last().ok_or_else(||
++            HwpError::RenderError("표 경로가 비어있습니다".into()))?;
++        if path.len() == 1 {
++            return match edit {
++                StructureEdit::InsertRow(i, side) => self.insert_table_row_native(section_idx, parent_para_idx, control_idx, i, side),
++                StructureEdit::InsertColumn(i, side) => self.insert_table_column_native(section_idx, parent_para_idx, control_idx, i, side),
++                StructureEdit::DeleteRow(i) => self.delete_table_row_native(section_idx, parent_para_idx, control_idx, i),
++                StructureEdit::DeleteColumn(i) => self.delete_table_column_native(section_idx, parent_para_idx, control_idx, i),
++            };
++        }
++        let unsupported = || HwpError::RenderError("중첩 표의 복합 서식 또는 개체를 보존하는 행·열 편집은 아직 지원하지 않습니다".into());
++        // The outer paragraph may contain page-anchored source paint owned by
++        // an ancestor table. Refuse siblings rather than moving that paint.
++        let root_para = self.document.sections.get(section_idx)
++            .and_then(|s| s.paragraphs.get(parent_para_idx))
++            .ok_or_else(|| HwpError::RenderError("구역 또는 문단 범위 초과".into()))?;
++        if !matches!(root_para.controls.get(path[0].0), Some(Control::Table(_))) ||
++            root_para.controls.iter().enumerate().any(|(i, ctrl)| i != path[0].0 &&
++                !matches!(ctrl, Control::SectionDef(_) | Control::ColumnDef(_))) {
++            return Err(unsupported());
++        }
++        // Until all ancestor relayout, PDF paint, field, and object cases have
++        // independent proofs, restrict every ancestor to a rectangular plain
++        // grid whose only control is the next table in the selected path.
++        for depth in 1..path.len() {
++            let ancestor = self.resolve_table_mut_by_cell_path(section_idx, parent_para_idx, &path[..depth])?;
++            if !ancestor.zones.is_empty() || ancestor.caption.is_some()
++                || ancestor.common.cell_frame_paint
++                || ancestor.common.cell_border_paint.is_some()
++                || ancestor.common.outside_cell_border_paint.is_some()
++            { return Err(unsupported()); }
++            // Ancestor size is allowed to grow to fit its nested content, so
++            // the strict PDF painter grid (which also demands a fixed outer
++            // height) would reject normal nested tables. Check topology only.
++            let rows = usize::from(ancestor.row_count);
++            let cols = usize::from(ancestor.col_count);
++            let Some(slots) = rows.checked_mul(cols) else { return Err(unsupported()); };
++            if slots == 0 || slots > 4096 || ancestor.cell_spacing != 0 || ancestor.cells.len() != slots {
++                return Err(unsupported());
++            }
++            let mut covered = vec![false; slots];
++            for cell in &ancestor.cells {
++                let r = usize::from(cell.row);
++                let c = usize::from(cell.col);
++                if cell.row_span != 1 || cell.col_span != 1 || r >= rows || c >= cols
++                    || std::mem::replace(&mut covered[r * cols + c], true) {
++                    return Err(unsupported());
++                }
++            }
++            if covered.iter().any(|present| !present) { return Err(unsupported()); }
++            let (_, selected_cell, selected_para) = path[depth-1];
++            let next_control = path[depth].0;
++            if ancestor.cells.iter().enumerate().any(|(cell_idx, cell)|
++                cell.row_span != 1 || cell.col_span != 1 || cell.field_name.is_some()
++                || cell.paragraphs.iter().enumerate().any(|(para_idx, para)|
++                    !para.field_ranges.is_empty() || para.controls.iter().enumerate().any(|(ctrl_idx, ctrl)|
++                        !(cell_idx == selected_cell && para_idx == selected_para
++                            && ctrl_idx == next_control && matches!(ctrl, Control::Table(_)))))
++            ) { return Err(unsupported()); }
++            let containing = self.get_cell_paragraph_mut_by_path(section_idx, parent_para_idx, &path[..depth])?;
++            if containing.controls.len() != 1 || next_control != 0 { return Err(unsupported()); }
++        }
++        let parent = self.get_cell_paragraph_mut_by_path(section_idx, parent_para_idx, &path[..path.len()-1])?;
++        // A sibling shape may contain a retained PDF outside-border paint.
++        if parent.controls.len() != 1 || control_idx != 0 { return Err(unsupported()); }
++        let Some(Control::Table(table)) = parent.controls.get(control_idx) else {
++            return Err(HwpError::RenderError("선택한 개체가 표가 아닙니다".into()));
++        };
++        let &(_, cell_idx, para_idx) = path.last().unwrap();
++        if table.cells.get(cell_idx).and_then(|cell|cell.paragraphs.get(para_idx)).is_none() {
++            return Err(HwpError::RenderError("선택한 셀 경로가 유효하지 않습니다".into()));
++        }
++        if !table.zones.is_empty() || table.caption.is_some()
++            || table.common.cell_frame_paint || table.common.cell_border_paint.is_some()
++            || table.common.outside_cell_border_paint.is_some() || table.cells.iter().any(|cell|
++            cell.row_span != 1 || cell.col_span != 1 || cell.field_name.is_some() ||
++            cell.paragraphs.iter().any(|para| !para.controls.is_empty() || !para.field_ranges.is_empty())) {
++            return Err(unsupported());
++        }
++        // Reject malformed/non-rectangular grids before model mutation.
++        super::border_paint_structure::grid(table)?;
++        // Build the entire result off-document so all validation errors are atomic.
++        let mut replacement = (**table).clone();
++        edit.apply(&mut replacement, |_, _| {}).map_err(HwpError::RenderError)?;
++        let counts = (replacement.row_count, replacement.col_count);
++        let reflows: Vec<usize> = replacement.cells.iter().map(|cell| cell.paragraphs.len()).collect();
++        *self.resolve_table_mut_by_cell_path(section_idx, parent_para_idx, path)? = replacement;
++        let mut inner_path = path.to_vec();
++        for (cell, count) in reflows.into_iter().enumerate() {
++            for para in 0..count {
++                *inner_path.last_mut().unwrap() = (control_idx, cell, para);
++                self.reflow_cell_paragraph_by_path(section_idx, parent_para_idx, &inner_path, para);
++            }
++        }
++        // The containing cell must be reflowed too: the nested table's geometry changed.
++        let containing = &path[..path.len()-1];
++        let containing_para = containing.last().unwrap().2;
++        self.reflow_cell_paragraph_by_path(section_idx, parent_para_idx, containing, containing_para);
++        self.recalculate_cell_paragraph_vpos_by_path(section_idx, parent_para_idx, containing, containing_para, None);
++        self.document.sections[section_idx].raw_stream = None;
++        self.recompose_section(section_idx);
++        self.paginate_if_needed();
++        self.event_log.push(DocumentEvent::CellTableStructureChanged {
++            section: section_idx, para: parent_para_idx, cell_path: path.to_vec(),
++            operation: match edit {
++                StructureEdit::InsertRow(..) => "insertRow", StructureEdit::InsertColumn(..) => "insertColumn",
++                StructureEdit::DeleteRow(..) => "deleteRow", StructureEdit::DeleteColumn(..) => "deleteColumn",
++            },
++        });
++        Ok(super::super::helpers::json_ok_with(&format!("\"rowCount\":{},\"colCount\":{}", counts.0, counts.1)))
++    }
++
++    pub fn insert_table_row_by_cell_path_native(&mut self, s:usize,p:usize,path:&[(usize,usize,usize)],i:u16,side:bool)->Result<String,HwpError>{
++        self.mutate_plain_table_by_cell_path_native(s,p,path,super::border_paint_structure::StructureEdit::InsertRow(i,side))
++    }
++    pub fn insert_table_column_by_cell_path_native(&mut self, s:usize,p:usize,path:&[(usize,usize,usize)],i:u16,side:bool)->Result<String,HwpError>{
++        self.mutate_plain_table_by_cell_path_native(s,p,path,super::border_paint_structure::StructureEdit::InsertColumn(i,side))
++    }
++    pub fn delete_table_row_by_cell_path_native(&mut self, s:usize,p:usize,path:&[(usize,usize,usize)],i:u16)->Result<String,HwpError>{
++        self.mutate_plain_table_by_cell_path_native(s,p,path,super::border_paint_structure::StructureEdit::DeleteRow(i))
++    }
++    pub fn delete_table_column_by_cell_path_native(&mut self, s:usize,p:usize,path:&[(usize,usize,usize)],i:u16)->Result<String,HwpError>{
++        self.mutate_plain_table_by_cell_path_native(s,p,path,super::border_paint_structure::StructureEdit::DeleteColumn(i))
++    }
++
+     /// [#7189] 중첩 표의 셀 크기를 셀 경로로 조절한다.
+     ///
+     /// 평면 API(`resize_table_cells_native`)는 `(구역, 문단, 컨트롤)` 로 최상위 표만 닿아,
+--- a/src/wasm_api.rs
++++ b/src/wasm_api.rs
+@@ -3972,6 +3972,31 @@
+         .map_err(|e| e.into())
+     }
+ 
++    #[wasm_bindgen(js_name = insertTableRowByPath)]
++    pub fn insert_table_row_by_path(&mut self, s:u32,p:u32,path:&str,i:u32,below:bool)->Result<String,JsValue>{
++        let path=parse_cell_path_arg(path)?;
++        let i=u16::try_from(i).map_err(|_|JsValue::from_str("행 인덱스 범위 초과"))?;
++        self.insert_table_row_by_cell_path_native(s as usize,p as usize,&path,i,below).map_err(Into::into)
++    }
++    #[wasm_bindgen(js_name = insertTableColumnByPath)]
++    pub fn insert_table_column_by_path(&mut self, s:u32,p:u32,path:&str,i:u32,right:bool)->Result<String,JsValue>{
++        let path=parse_cell_path_arg(path)?;
++        let i=u16::try_from(i).map_err(|_|JsValue::from_str("열 인덱스 범위 초과"))?;
++        self.insert_table_column_by_cell_path_native(s as usize,p as usize,&path,i,right).map_err(Into::into)
++    }
++    #[wasm_bindgen(js_name = deleteTableRowByPath)]
++    pub fn delete_table_row_by_path(&mut self, s:u32,p:u32,path:&str,i:u32)->Result<String,JsValue>{
++        let path=parse_cell_path_arg(path)?;
++        let i=u16::try_from(i).map_err(|_|JsValue::from_str("행 인덱스 범위 초과"))?;
++        self.delete_table_row_by_cell_path_native(s as usize,p as usize,&path,i).map_err(Into::into)
++    }
++    #[wasm_bindgen(js_name = deleteTableColumnByPath)]
++    pub fn delete_table_column_by_path(&mut self, s:u32,p:u32,path:&str,i:u32)->Result<String,JsValue>{
++        let path=parse_cell_path_arg(path)?;
++        let i=u16::try_from(i).map_err(|_|JsValue::from_str("열 인덱스 범위 초과"))?;
++        self.delete_table_column_by_cell_path_native(s as usize,p as usize,&path,i).map_err(Into::into)
++    }
++
+     /// [#7189] 중첩 표의 셀 크기를 셀 경로로 조절한다 (배치).
+     ///
+     /// `cell_path_json`: `[{"controlIndex":0,"cellIndex":0,"cellParaIndex":9},...]`
+--- a/src/model/event.rs
++++ b/src/model/event.rs
+@@ -92,6 +92,13 @@
+         cell_path: Vec<(usize, usize, usize)>,
+         ctrl: usize,
+     },
++    /// A structural edit on a table identified by a complete nested cell path.
++    CellTableStructureChanged {
++        section: usize,
++        para: usize,
++        cell_path: Vec<(usize, usize, usize)>,
++        operation: &'static str,
++    },
+     TableRowInserted {
+         section: usize,
+         para: usize,
+@@ -299,6 +306,13 @@
+                 "innerControlIndex": ctrl,
+             })
+             .to_string(),
++            DocumentEvent::CellTableStructureChanged { section, para, cell_path, operation } => serde_json::json!({
++                "type": "CellTableStructureChanged", "section": section, "para": para,
++                "operation": operation,
++                "cellPath": cell_path.iter().map(|&(control, cell, paragraph)| serde_json::json!({
++                    "controlIndex": control, "cellIndex": cell, "cellParaIndex": paragraph,
++                })).collect::<Vec<_>>(),
++            }).to_string(),
+             DocumentEvent::TableRowInserted {
+                 section,
+                 para,

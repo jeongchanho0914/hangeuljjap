@@ -1,0 +1,285 @@
+--- a/src/model/table.rs
++++ b/src/model/table.rs
+@@ -2434,6 +2434,31 @@
+         let extra_cols = if m_cols > cs { m_cols - cs } else { 0 };
+         let extra_rows = if n_rows > rs { n_rows - rs } else { 0 };
+ 
++        // A cellzone is expressed in grid coordinates, not in cell indices.
++        // A split inserts grid lines after the target origin. Keep the full
++        // rectangle (including its border/fill id and layer order) attached to
++        // the same original cells as those lines are inserted.
++        let mut shifted_zones = self.zones.clone();
++        for zone in &mut shifted_zones {
++            if zone.start_row > zone.end_row || zone.start_col > zone.end_col
++                || zone.end_row >= self.row_count || zone.end_col >= self.col_count
++            {
++                return Err("셀 영역 좌표가 손상되어 나눌 수 없습니다".to_string());
++            }
++            if zone.start_col > target_col {
++                zone.start_col = checked_table_u16_add(zone.start_col, extra_cols, "영역 시작 열")?;
++                zone.end_col = checked_table_u16_add(zone.end_col, extra_cols, "영역 끝 열")?;
++            } else if zone.end_col >= target_col {
++                zone.end_col = checked_table_u16_add(zone.end_col, extra_cols, "영역 끝 열")?;
++            }
++            if zone.start_row > target_row {
++                zone.start_row = checked_table_u16_add(zone.start_row, extra_rows, "영역 시작 행")?;
++                zone.end_row = checked_table_u16_add(zone.end_row, extra_rows, "영역 끝 행")?;
++            } else if zone.end_row >= target_row {
++                zone.end_row = checked_table_u16_add(zone.end_row, extra_rows, "영역 끝 행")?;
++            }
++        }
++
+         // 서브셀이 차지할 그리드 열/행 수
+         let grid_cols = checked_table_u16_add(cs, extra_cols, "분할 열 span")?; // = max(m_cols, cs)
+         let grid_rows = checked_table_u16_add(rs, extra_rows, "분할 행 span")?; // = max(n_rows, rs)
+@@ -2590,6 +2615,7 @@
+         // [#4264] col_count/row_count 도 파일에서 그대로 온 u16 이다.
+         self.col_count = new_col_count;
+         self.row_count = new_row_count;
++        self.zones = shifted_zones;
+ 
+         self.cells.sort_by_key(|c| (c.row, c.col));
+         self.rebuild_row_sizes();
+@@ -2613,27 +2639,127 @@
+         m_cols: u16,
+         equal_row_height: bool,
+     ) -> Result<(), String> {
++        self.split_cells_in_range_with_map(
++            start_row, start_col, end_row, end_col, n_rows, m_cols, equal_row_height,
++        ).map(|_| ())
++    }
++
++    /// Split each originally selected cell exactly once and return the new
++    /// index of every original cell.  Earlier splits shift the grid globally,
++    /// so the original row/column coordinates cannot be reused unmodified.
++    /// Work on a clone and commit only after all splits and mapping succeed.
++    pub fn split_cells_in_range_with_map(
++        &mut self,
++        start_row: u16,
++        start_col: u16,
++        end_row: u16,
++        end_col: u16,
++        n_rows: u16,
++        m_cols: u16,
++        equal_row_height: bool,
++    ) -> Result<Vec<usize>, String> {
+         if n_rows < 1 || m_cols < 1 {
+             return Err("분할 행/열 수는 1 이상이어야 합니다".to_string());
+         }
+         if n_rows == 1 && m_cols == 1 {
+-            return Ok(());
++            return Ok((0..self.cells.len()).collect());
+         }
+-
+-        // 열 우선 순서: 우측→좌측 열, 각 열 내에서 하단→상단
+-        // 같은 열 내 분할은 col을 시프트하지 않고 col_span만 확장하므로 안전.
+-        // 우측 열 처리 후 좌측 열의 셀 col은 아직 원래 값을 유지한다.
+-        for c in (start_col..=end_col).rev() {
+-            // 행 분할: 하단→상단 (같은 행 내 분할은 row_span만 확장)
+-            for r in (start_row..=end_row).rev() {
+-                if !self.cells.iter().any(|cell| cell.col == c && cell.row == r) {
+-                    continue;
++        if start_row > end_row || start_col > end_col || end_row >= self.row_count || end_col >= self.col_count {
++            return Err("선택한 표 범위가 올바르지 않습니다".to_string());
++        }
++        #[derive(Clone)]
++        struct OriginalCell { row: u16, col: u16, rows: u16, cols: u16 }
++        let mut tracked = Vec::with_capacity(self.cells.len());
++        let mut targets = Vec::new();
++        for (index, cell) in self.cells.iter().enumerate() {
++            if cell.row_span == 0 || cell.col_span == 0 {
++                return Err("표 셀 범위가 손상되어 나눌 수 없습니다".to_string());
++            }
++            let row_end = checked_table_span_end(cell.row, cell.row_span, "행")?;
++            let col_end = checked_table_span_end(cell.col, cell.col_span, "열")?;
++            if row_end > self.row_count || col_end > self.col_count {
++                return Err("표 셀 범위가 표 크기를 벗어났습니다".to_string());
++            }
++            let intersects = cell.row <= end_row && row_end > start_row
++                && cell.col <= end_col && col_end > start_col;
++            if intersects {
++                if cell.row < start_row || cell.col < start_col
++                    || row_end - 1 > end_row || col_end - 1 > end_col
++                {
++                    return Err("병합 셀이 선택 경계를 벗어납니다".to_string());
+                 }
+-                self.split_cell_into(r, c, n_rows, m_cols, equal_row_height, false)?;
++                targets.push(index);
+             }
++            tracked.push(OriginalCell { row: cell.row, col: cell.col, rows: cell.row_span, cols: cell.col_span });
+         }
+-
+-        Ok(())
++        if targets.is_empty() { return Err("나눌 셀이 없습니다".to_string()); }
++        let per_cell = usize::from(n_rows).checked_mul(usize::from(m_cols))
++            .ok_or_else(|| "나눌 셀 수가 너무 많습니다".to_string())?;
++        let resulting_cells = targets.len().checked_mul(per_cell.saturating_sub(1))
++            .and_then(|added| self.cells.len().checked_add(added))
++            .ok_or_else(|| "나눌 셀 수가 너무 많습니다".to_string())?;
++        if resulting_cells > 100_000 { return Err("나눌 셀 수가 너무 많습니다".to_string()); }
++        // Ensure the selected rectangle has exactly one owner at every grid
++        // location; malformed overlaps and holes fail before mutation.
++        let area = (u64::from(end_row)-u64::from(start_row)+1)
++            * (u64::from(end_col)-u64::from(start_col)+1);
++        if area > 1_000_000 { return Err("선택한 표 영역이 너무 큽니다".to_string()); }
++        let mut coverage = std::collections::HashSet::new();
++        for &index in &targets {
++            let cell = &tracked[index];
++            for row in cell.row..cell.row+cell.rows {
++                for col in cell.col..cell.col+cell.cols {
++                    if !coverage.insert((row,col)) {
++                        return Err("선택한 셀 영역이 겹칩니다".to_string());
++                    }
++                }
++            }
++        }
++        if coverage.len() as u64 != area { return Err("선택한 셀 영역에 빈 공간이 있습니다".to_string()); }
++        targets.sort_by_key(|&i| (std::cmp::Reverse(tracked[i].col), std::cmp::Reverse(tracked[i].row)));
++        let mut replacement = self.clone();
++        for index in targets {
++            let target = tracked[index].clone();
++            let extra_rows = n_rows.saturating_sub(target.rows);
++            let extra_cols = m_cols.saturating_sub(target.cols);
++            replacement.split_cell_into(target.row, target.col, n_rows, m_cols, equal_row_height, false)?;
++            for (other, cell) in tracked.iter_mut().enumerate() {
++                if other == index { continue; }
++                if cell.col > target.col {
++                    cell.col = checked_table_u16_add(cell.col, extra_cols, "셀 열 인덱스")?;
++                } else if cell.col == target.col || u32::from(cell.col)+u32::from(cell.cols)>u32::from(target.col) {
++                    cell.cols = checked_table_u16_add(cell.cols, extra_cols, "셀 열 span")?;
++                }
++                if cell.row > target.row {
++                    cell.row = checked_table_u16_add(cell.row, extra_rows, "셀 행 인덱스")?;
++                } else if cell.row == target.row || u32::from(cell.row)+u32::from(cell.rows)>u32::from(target.row) {
++                    cell.rows = checked_table_u16_add(cell.rows, extra_rows, "셀 행 span")?;
++                }
++            }
++            let first_span = |span: u16, parts: u16| -> u16 {
++                let grid = u32::from(span.max(parts));
++                ((grid + u32::from(parts) - 1) / u32::from(parts)) as u16
++            };
++            tracked[index].rows = first_span(target.rows, n_rows);
++            tracked[index].cols = first_span(target.cols, m_cols);
++        }
++        let mut origins = std::collections::BTreeMap::new();
++        for (index, cell) in replacement.cells.iter().enumerate() {
++            if origins.insert((cell.row, cell.col), index).is_some() {
++                return Err("나눈 셀의 위치가 겹칩니다".to_string());
++            }
++        }
++        let mut cell_map = Vec::with_capacity(tracked.len());
++        for cell in &tracked {
++            let index = *origins.get(&(cell.row, cell.col)).ok_or_else(|| "기존 셀 위치를 찾을 수 없습니다".to_string())?;
++            let actual = &replacement.cells[index];
++            if actual.row_span != cell.rows || actual.col_span != cell.cols {
++                return Err("기존 셀 범위를 확인할 수 없습니다".to_string());
++            }
++            cell_map.push(index);
++        }
++        *self = replacement;
++        Ok(cell_map)
+     }
+ }
+ 
+--- a/src/document_core/commands/table_ops.rs
++++ b/src/document_core/commands/table_ops.rs
+@@ -697,10 +697,14 @@
+             self.ensure_table_cell_topology_supported(section_idx, parent_para_idx, control_idx)?;
+         }
+         let table = self.get_table_mut(section_idx, parent_para_idx, control_idx)?;
+-        table
++        // merge_first may mutate while validating; do not expose a partial
++        // result if any subsequent split or zone validation fails.
++        let mut replacement = table.clone();
++        replacement
+             .split_cell_into(row, col, n_rows, m_cols, equal_row_height, merge_first)
+             .map_err(|e| HwpError::RenderError(e))?;
+-        let cell_count = table.cells.len();
++        let cell_count = replacement.cells.len();
++        *table = replacement;
+ 
+         self.reflow_stale_cells_after_split(section_idx, parent_para_idx, control_idx);
+ 
+@@ -796,8 +800,8 @@
+             self.ensure_table_cell_topology_supported(section_idx, parent_para_idx, control_idx)?;
+         }
+         let table = self.get_table_mut(section_idx, parent_para_idx, control_idx)?;
+-        table
+-            .split_cells_in_range(
++        let cell_map = table
++            .split_cells_in_range_with_map(
+                 start_row,
+                 start_col,
+                 end_row,
+@@ -820,9 +824,10 @@
+             para: parent_para_idx,
+             ctrl: control_idx,
+         });
++        let map = cell_map.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+         Ok(super::super::helpers::json_ok_with(&format!(
+-            "\"cellCount\":{}",
+-            cell_count
++            "\"cellCount\":{},\"cellMap\":[{}]",
++            cell_count, map
+         )))
+     }
+ 
+--- a/src/document_core/commands/border_paint_structure.rs
++++ b/src/document_core/commands/border_paint_structure.rs
+@@ -942,19 +942,43 @@
+         let Some(Control::Table(table)) = parent.controls.get(ti) else {
+             return Ok(());
+         };
+-        let has_cell = table
+-            .cells
+-            .iter()
+-            .flat_map(|c| &c.paragraphs)
+-            .flat_map(|p| &p.controls)
+-            .filter_map(PaintRef::from_control)
+-            .any(|p| p.common().cell_border_paint.is_some());
+-        let has_outside = parent
+-            .controls
+-            .iter()
+-            .filter_map(PaintRef::from_control)
+-            .filter_map(outside_binding)
+-            .any(|binding| binding.0 == table.common.instance_id);
++        // A split changes cell coordinates; any retained PDF paint bound to
++        // those coordinates must be fully handled or refused before mutation.
++        // Scan nested tables, groups, and shape text boxes too. A depth limit
++        // fails closed on a malformed, pathologically deep input.
++        fn painted(c: &crate::model::shape::CommonObjAttr) -> bool {
++            c.cell_frame_paint || c.cell_border_paint.is_some() || c.outside_cell_border_paint.is_some()
++        }
++        fn shape_paint(shape: &crate::model::shape::ShapeObject, depth: usize) -> bool {
++            if depth >= 64 || painted(shape.common()) { return true; }
++            if let crate::model::shape::ShapeObject::Group(group) = shape {
++                if group.children.iter().any(|child| shape_paint(child, depth + 1)) { return true; }
++            }
++            shape.drawing().and_then(|d| d.text_box.as_ref()).is_some_and(|tb|
++                tb.paragraphs.iter().flat_map(|p| &p.controls).any(|c| control_paint(c, depth + 1)))
++        }
++        fn control_paint(control: &Control, depth: usize) -> bool {
++            if depth >= 64 { return true; }
++            match control {
++                Control::Shape(shape) => shape_paint(shape, depth + 1),
++                Control::Picture(picture) => painted(&picture.common),
++                Control::Table(table) => table_paint(table, depth + 1),
++                _ => false,
++            }
++        }
++        fn table_paint(table: &Table, depth: usize) -> bool {
++            if depth >= 64 || painted(&table.common) { return true; }
++            table.cells.iter().flat_map(|c| &c.paragraphs)
++                .flat_map(|p| &p.controls).any(|c| control_paint(c, depth + 1))
++                || table.caption.as_ref().is_some_and(|caption| caption.paragraphs.iter()
++                    .flat_map(|p| &p.controls).any(|c| control_paint(c, depth + 1)))
++        }
++        let has_cell = table_paint(table, 0);
++        // A page-anchored paint object can sit next to the table or inside a
++        // sibling group/text box. Without a recursive ownership proof, refuse
++        // any such retained paint in that paragraph instead of losing it.
++        let has_outside = parent.controls.iter().enumerate()
++            .any(|(index, control)| index != ti && control_paint(control, 0));
+         if has_cell || has_outside {
+             return Err(HwpError::RenderError(
+                 "이 표의 원본 테두리를 보존하는 셀 병합·나누기는 아직 지원하지 않습니다".into(),

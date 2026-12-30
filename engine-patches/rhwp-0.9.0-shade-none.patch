@@ -1,0 +1,38 @@
+--- a/src/document_core/helpers.rs
++++ b/src/document_core/helpers.rs
+@@ -365,7 +365,13 @@
+     if let Some(v) = json_color(json, "textColor") {
+         mods.text_color = Some(v);
+     }
+-    if let Some(v) = json_color(json, "shadeColor") {
++    // The HWP no-shading sentinel differs from an explicit white fill.
++    // Accept it only for shadeColor; other color fields keep their prior parser.
++    let shade_color = match json_str(json, "shadeColor").as_deref() {
++        Some("none") => Some(crate::model::color::NONE),
++        _ => json_color(json, "shadeColor"),
++    };
++    if let Some(v) = shade_color {
+         mods.shade_color = Some(v);
+     }
+     // 확장 속성
+@@ -1706,6 +1712,20 @@
+     use crate::model::page::ColumnDef;
+     use crate::model::shape::TextWrap;
+ 
++    #[test]
++    fn char_shape_shade_none_is_distinct_from_white_and_scoped_to_shading() {
++        let none = parse_char_shape_mods(r#"{"shadeColor":"none","textColor":"none","bold":true}"#);
++        assert_eq!(none.shade_color, Some(crate::model::color::NONE));
++        assert_eq!(none.text_color, None);
++        assert_eq!(none.bold, Some(true));
++
++        let white = parse_char_shape_mods(r##"{"shadeColor":"#ffffff"}"##);
++        assert_eq!(white.shade_color, json_color(r##"{"shadeColor":"#ffffff"}"##, "shadeColor"));
++        assert_ne!(white.shade_color, none.shade_color);
++        assert_eq!(parse_char_shape_mods(r#"{"shadeColor":"bogus"}"#).shade_color, None);
++        assert_eq!(parse_char_shape_mods(r#"{}"#).shade_color, None);
++    }
++
+     /// `write_json_base64` 는 "이스케이프를 건너뛰어도 같은 출력"이라는 전제로 스캔을
+     /// 없앤 것이므로, 전제 자체를 옛 경로와의 차분으로 고정한다 (Task #3315).
+     #[test]

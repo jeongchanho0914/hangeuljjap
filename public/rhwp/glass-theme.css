@@ -1,0 +1,253 @@
+/* 한글 작업실: readable light glass skin. Document contents remain unchanged. */
+html:root,html:root[data-theme-effective="dark"],html:root[data-theme-skin][data-theme-effective] {
+ color-scheme:light!important;
+ --ui-bg:#edf3ff;--ui-bg-light:#f5f9ff;--ui-surface:#fff;--ui-surface-raised:#f9fbff;--ui-surface-muted:#e7effb;
+ --ui-border:#cad9ef;--ui-border-light:#d6e3f5;--ui-border-subtle:#dfe9f7;--ui-border-strong:#bdcee7;
+ --ui-text:#253c5c;--ui-text-secondary:#4f6684;--ui-text-muted:#6b809a;--ui-text-hint:#8294aa;--ui-text-disabled:#aab9c8;--ui-text-placeholder:#8a9db5;
+ --ui-hover:#e1ecfc;--ui-hover-strong:#d4e5fb;--ui-active:#c6dcfa;--ui-selected:#d8e9ff;--ui-menu-open:#3476e9;--ui-menu-open-border:#7da9f4;
+ --ui-toolbar-bg-start:#f8fbff;--ui-toolbar-bg-end:#eaf2ff;--ui-accent-bg:#e1efff;--ui-accent-bg-light:#edf6ff;
+ --doc-workspace:#e8f0fc;--doc-paper:#fff;--doc-shadow:#455c8526;--focus-ring:#4382ee;--selection-fill:#b8d7ff;
+ --ruler-bg:#e3edf9;--ruler-body:#f8fbff;--ruler-tick:#7890ad;--ruler-text:#526b8b;--ruler-marker:#4384e4;
+ --accent-primary:#3979e9;--accent-strong:#225cbc;--accent-light:#70a4f5;--accent-hover:#aecdf9;--accent-subtle:#789de2;
+ --ui-note-bg:#f1f6ff;--ui-note-border:#cbdcf2;--ui-note-text:#445c79;--ui-warning-bg:#fff8e5;--ui-warning-border:#ecd187;--ui-warning-text:#775810;
+ --ui-link:#2868cc;--ui-danger:#b63145;--ui-danger-strong:#c3273d;--ui-danger-soft:#c3273d29;--ui-focus-soft:#4382ee33;
+ --caret-color:#172b48;--resize-handle:#3979e9;--table-selection-fill:#3979e933;--table-selection-stroke:#3979e9;--table-selection-marker-single:#586d88;--table-selection-marker-range:#d96940;
+ --overlay-bg:#25395644;--shadow-light:0 4px 16px #5575a323;--ui-align-icon-filter:none;--ui-icon-sprite-url:url(/rhwp/images/icon_small_ko.svg);
+ --radius-sm:6px;--radius-md:8px;--radius-lg:12px;--shadow-dropdown:0 14px 35px #56729c2c;--shadow-dialog:0 20px 60px #3d5b8a3d;
+}
+body,#studio-root{background:#edf3ff;color:#253c5c}
+#studio-header{position:relative;z-index:5;background:linear-gradient(115deg,rgba(248,252,255,.88),rgba(238,243,255,.78),rgba(239,250,255,.86));box-shadow:0 8px 24px rgba(77,108,156,.1);backdrop-filter:blur(24px) saturate(165%);-webkit-backdrop-filter:blur(24px) saturate(165%)}
+#menu-bar{background:rgba(255,255,255,.42);border-color:rgba(184,205,234,.5);padding-left:12px}
+.menu-title{border-radius:7px;transition:background .18s,color .18s,transform .18s}.menu-title:hover{background:rgba(208,228,255,.68);border-color:transparent;transform:translateY(-1px)}
+#icon-toolbar{background:linear-gradient(110deg,rgba(255,255,255,.54),rgba(227,239,255,.46),rgba(240,235,255,.42));border-color:rgba(187,207,235,.55);padding-top:3px}
+#style-bar{background:rgba(248,251,255,.58);border-color:rgba(195,211,235,.62);padding:5px 10px 6px}
+#icon-toolbar button,#style-bar button,#style-bar select,#style-bar input{border-radius:7px;transition:background-color .18s,box-shadow .18s,transform .18s}
+#icon-toolbar button:hover,#style-bar button:hover{background:rgba(207,227,255,.75);box-shadow:inset 0 1px rgba(255,255,255,.85);transform:translateY(-1px)}
+#style-bar select,#style-bar input{background:rgba(255,255,255,.64);border-color:#cfddf0;box-shadow:inset 0 1px 2px #fff}
+#scroll-container{background:radial-gradient(ellipse at 14% 18%,rgba(181,216,255,.43),transparent 35%),radial-gradient(ellipse at 86% 25%,rgba(210,202,255,.46),transparent 40%),linear-gradient(135deg,#edf5ff,#e6effb 60%,#edf2ff)}
+#scroll-content canvas.document-page-canvas,#scroll-content .page-placeholder{box-shadow:0 0 0 1px rgba(181,198,221,.65),0 14px 35px rgba(61,91,141,.16)}
+.status-bar,#status-bar{background:rgba(247,251,255,.88);border-color:#d3e2f5;color:#667d9c;backdrop-filter:blur(16px)}
+@media(prefers-reduced-motion:reduce){#icon-toolbar button,#style-bar button,.menu-title{transition:none}}
+/* Light follows the pointer across the glass without covering controls. */
+#icon-toolbar{background:radial-gradient(190px circle at var(--glass-x,-300px) var(--glass-y,-300px),rgba(255,255,255,.86),transparent 68%),linear-gradient(110deg,rgba(255,255,255,.65),rgba(219,235,255,.68),rgba(234,225,255,.56))}
+#style-bar{background:radial-gradient(160px circle at var(--glass-x,-300px) var(--glass-y,-300px),rgba(255,255,255,.9),transparent 70%),rgba(248,251,255,.7)}
+
+/* Floating menu surfaces retain the editor's original controls and hit targets. */
+.menu-dropdown,.md-sub-panel{background:rgba(248,251,255,.96);border:1px solid rgba(255,255,255,.92);border-radius:12px;box-shadow:0 12px 35px rgba(50,80,125,.20),inset 0 1px rgba(255,255,255,.95);backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%);overflow:visible}
+.md-item,.md-sub{border-radius:7px;margin:1px 4px}.md-item:not(.disabled):hover,.md-sub:not(.disabled):hover{background:rgba(203,226,255,.7);color:#244f91}
+#icon-toolbar button:focus-visible,#style-bar button:focus-visible,#style-bar select:focus-visible,#style-bar input:focus-visible,.menu-title:focus-visible{outline:2px solid #3f80ef;outline-offset:1px}
+@media(prefers-reduced-transparency:reduce){#studio-header,.menu-dropdown,.md-sub-panel,#status-bar{backdrop-filter:none;-webkit-backdrop-filter:none}#studio-header{background:#f2f7ff}.menu-dropdown,.md-sub-panel{background:#fff}}
+/* Keep the custom palette consistent if a legacy upstream skin was saved. */
+:root[data-theme-skin] #menu-bar{background:rgba(255,255,255,.42);border-color:rgba(184,205,234,.5)}
+:root[data-theme-skin] #icon-toolbar{background:radial-gradient(190px circle at var(--glass-x,-300px) var(--glass-y,-300px),rgba(255,255,255,.86),transparent 68%),linear-gradient(110deg,rgba(255,255,255,.65),rgba(219,235,255,.68),rgba(234,225,255,.56));border-color:rgba(187,207,235,.55)}
+:root[data-theme-skin] #style-bar{background:radial-gradient(160px circle at var(--glass-x,-300px) var(--glass-y,-300px),rgba(255,255,255,.9),transparent 70%),rgba(248,251,255,.7);border-color:rgba(195,211,235,.62)}
+:root[data-theme-skin] #status-bar{background:rgba(247,251,255,.88);border-color:#d3e2f5;color:#667d9c}
+:root[data-theme-skin] #menu-bar .menu-dropdown,:root[data-theme-skin] #menu-bar .md-sub-panel{background:rgba(248,251,255,.96);border:1px solid rgba(255,255,255,.92);border-radius:12px;box-shadow:0 12px 35px rgba(50,80,125,.20)}
+
+/* Rounded translucent command groups, modelled on the glass workspace concept. */
+#studio-header{background:linear-gradient(110deg,rgba(229,241,255,.94),rgba(231,228,255,.90) 60%,rgba(218,229,255,.90));box-shadow:0 4px 20px rgba(88,117,177,.15),inset 0 1px rgba(255,255,255,.92)}
+#menu-bar,:root[data-theme-skin] #menu-bar{height:31px;padding-left:18px;background:rgba(244,249,255,.46);border-bottom:1px solid rgba(255,255,255,.56)}
+#menu-bar .menu-title{padding:5px 14px;font-weight:600;letter-spacing:-.01em}
+#icon-toolbar,:root[data-theme-skin] #icon-toolbar{height:64px;min-height:64px;padding:4px 14px;background:radial-gradient(190px circle at var(--glass-x,-300px) var(--glass-y,-300px),rgba(255,255,255,.9),transparent 68%),linear-gradient(110deg,rgba(224,239,255,.62),rgba(229,225,255,.57));border-color:rgba(255,255,255,.48)}
+#icon-toolbar .tb-scroll-track{gap:0;align-items:stretch}
+#icon-toolbar .tb-group:not([hidden]){border:1px solid rgba(255,255,255,.86);border-radius:13px;background:linear-gradient(135deg,rgba(255,255,255,.67),rgba(226,237,255,.44));box-shadow:inset 0 1px 2px rgba(255,255,255,.98),0 3px 10px rgba(79,111,168,.11);padding:1px 3px}
+#icon-toolbar .tb-sep:not([hidden]){width:5px;margin:3px 1px;background:transparent}
+#icon-toolbar .tb-btn{min-width:43px;border-radius:9px;color:#243d60}
+#icon-toolbar .tb-btn:hover{background:rgba(194,219,255,.72);box-shadow:inset 0 1px rgba(255,255,255,.95),0 3px 7px rgba(65,112,184,.12)}
+#icon-toolbar .tb-btn:active{transform:translateY(1px) scale(.97)}
+#style-bar,:root[data-theme-skin] #style-bar{margin:3px 14px 7px;padding:4px 8px;border:1px solid rgba(255,255,255,.88);border-radius:12px;background:radial-gradient(160px circle at var(--glass-x,-300px) var(--glass-y,-300px),rgba(255,255,255,.95),transparent 70%),linear-gradient(115deg,rgba(255,255,255,.62),rgba(232,237,255,.53));box-shadow:inset 0 1px 2px rgba(255,255,255,.96),0 3px 10px rgba(83,115,169,.08)}
+#style-bar select,#style-bar input{background:linear-gradient(145deg,rgba(255,255,255,.84),rgba(230,239,255,.72));box-shadow:inset 0 1px 2px rgba(255,255,255,.95),0 2px 5px rgba(81,110,158,.08)}
+#style-bar button.active,#style-bar button[aria-pressed="true"]{background:linear-gradient(145deg,#d9eaff,#bdd6fc);border-color:#adcaf4;box-shadow:inset 0 1px rgba(255,255,255,.9)}
+#scroll-container{background:radial-gradient(ellipse at 12% 15%,rgba(184,221,255,.55),transparent 43%),radial-gradient(ellipse at 89% 22%,rgba(209,197,255,.5),transparent 45%),linear-gradient(140deg,#e5f2ff,#e9edff 60%,#e6e8ff)}
+#scroll-content canvas.document-page-canvas,#scroll-content .page-placeholder{box-shadow:0 0 0 1px rgba(184,201,227,.5),0 18px 42px rgba(55,85,135,.18)}
+#status-bar,:root[data-theme-skin] #status-bar{height:25px;border-top:1px solid rgba(255,255,255,.9);background:linear-gradient(105deg,rgba(243,249,255,.88),rgba(234,237,255,.82));box-shadow:0 -5px 18px rgba(85,112,158,.08);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%)}
+@media(max-width:640px){#menu-bar{padding-left:5px}#menu-bar .menu-title{padding-left:9px;padding-right:9px}#icon-toolbar,:root[data-theme-skin] #icon-toolbar{padding-left:5px;padding-right:5px}#style-bar,:root[data-theme-skin] #style-bar{margin-left:5px;margin-right:5px}}
+@media(prefers-reduced-motion:reduce){#icon-toolbar .tb-btn:active{transform:none}}
+@media(prefers-reduced-transparency:reduce){#icon-toolbar .tb-group:not([hidden]){background:#f5f9ff}#style-bar,:root[data-theme-skin] #style-bar{background:#f5f9ff}#status-bar,:root[data-theme-skin] #status-bar{background:#f5f9ff;backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media (pointer:fine) and (prefers-reduced-motion:no-preference){
+  #icon-toolbar button:hover,#style-bar button:hover{transform:translate(var(--pull-x,0),var(--pull-y,0));}
+}
+
+/* Editor dialogs use the same readable glass surfaces as the workspace.  The
+   original dialog layout, stacking, scrolling and event handling are kept. */
+.modal-overlay{background:rgba(27,43,70,.38);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.dialog-wrap,.find-dialog,.compare-dialog{
+  color:#253c5c;
+  background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(239,246,255,.97) 55%,rgba(240,239,255,.97));
+  border:1px solid rgba(255,255,255,.95);
+  border-radius:16px;
+  box-shadow:0 22px 60px rgba(35,58,97,.25),0 4px 16px rgba(58,89,143,.12),inset 0 1px rgba(255,255,255,.95);
+  backdrop-filter:blur(22px) saturate(145%);-webkit-backdrop-filter:blur(22px) saturate(145%);
+}
+.dialog-title,.find-dialog-title,.compare-dialog-title{
+  color:#203b61;
+  background:linear-gradient(110deg,rgba(230,241,255,.92),rgba(235,232,255,.82));
+  border-bottom:1px solid rgba(188,207,234,.68);
+  border-radius:15px 15px 0 0;
+}
+.dialog-close,.find-dialog-close,.compare-dialog-close{border-radius:6px;color:#526b8b}
+.dialog-close:hover,.find-dialog-close:hover,.compare-dialog-close:hover{background:rgba(193,216,248,.68);color:#1c467e}
+.dialog-section,.cs-fieldset{background:rgba(255,255,255,.66);border-color:#cbdcf2;border-radius:9px}
+.dialog-input,.dialog-text-input,.dialog-select,.find-dialog-input{
+  color:#203852;background:rgba(255,255,255,.90);border-color:#b7cce8;border-radius:6px;
+  box-shadow:inset 0 1px 2px rgba(81,108,147,.06);
+}
+.dialog-wrap input[type="checkbox"],.dialog-wrap input[type="radio"],.find-dialog input[type="checkbox"],.find-dialog input[type="radio"]{accent-color:#3476df}
+.dialog-btn{color:#253c5c;background:linear-gradient(#fff,#edf4ff);border-color:#b8cce8;border-radius:7px;box-shadow:0 2px 5px rgba(63,94,143,.08)}
+.dialog-btn:not(:disabled):hover{background:linear-gradient(#f8fbff,#dcecff);border-color:#83abe2}
+.dialog-btn-primary,.dialog-btn.dialog-btn-primary{color:#fff;background:linear-gradient(#4d8aef,#2866d0);border-color:#2c68cd}
+.dialog-btn-primary:not(:disabled):hover,.dialog-btn.dialog-btn-primary:not(:disabled):hover{color:#fff;background:linear-gradient(#397bea,#205cbe);border-color:#215ab8}
+.dialog-btn:disabled{opacity:.55;box-shadow:none}
+.dialog-tabs{border-color:#cbdcf2}
+.dialog-tab{color:#526b8b;border-radius:7px 7px 0 0}
+.dialog-tab:hover{background:rgba(217,232,253,.75);color:#244c80}
+.dialog-tab.active{color:#205ab2;background:rgba(255,255,255,.94);border-color:#bcd1ed;font-weight:700}
+.shape-picker,.sb-dropdown-menu{background:rgba(248,251,255,.98);border-color:rgba(197,214,239,.95);border-radius:10px;box-shadow:0 12px 35px rgba(50,80,125,.20)}
+.shape-picker-title{color:#203b61;background:#e7f0ff;border-color:#cbdcf2;border-radius:9px 9px 0 0}
+.dialog-wrap :is(button,input,select,textarea):focus-visible,.find-dialog :is(button,input,select,textarea):focus-visible,.compare-dialog :is(button,input,select,textarea):focus-visible,.shape-picker :is(button,input,select,textarea):focus-visible{outline:2px solid #2868cc;outline-offset:2px}
+@media(max-width:640px){.dialog-wrap{border-radius:16px 16px 0 0}.dialog-title{border-radius:15px 15px 0 0}}
+@media(prefers-reduced-transparency:reduce){
+  .modal-overlay{background:rgba(27,43,70,.48);backdrop-filter:none;-webkit-backdrop-filter:none}
+  .dialog-wrap,.find-dialog,.compare-dialog{background:#f7faff;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+
+/* Additional editor popovers: font selection, context actions and palettes.
+   These are separate surfaces in the editor and do not use .dialog-wrap. */
+.font-picker-menu,.context-menu,.sb-hl-palette,.form-combo-dropdown{
+  color:#253c5c;
+  background:rgba(248,251,255,.98);
+  border:1px solid #c5d8f2;
+  border-radius:10px;
+  box-shadow:0 12px 35px rgba(50,80,125,.20),inset 0 1px rgba(255,255,255,.95);
+}
+.font-picker-categories{background:rgba(231,240,255,.88);border-color:#d0dff3}
+.font-picker-heading{color:#526b8b;border-color:#d0dff3}
+.font-picker-category,.font-picker-option{color:#253c5c;border-radius:7px}
+.font-picker-category:hover,.font-picker-option:hover,.font-picker-option[aria-selected="true"]{background:#e0edff;color:#204c88}
+.font-picker-category.active{background:#cfe2ff;color:#194b91}
+.context-menu{padding:4px 0}
+.context-menu .md-item:not(.disabled):hover{background:#dcecff;color:#244f91}
+.sb-hl-palette{padding:6px}
+.sb-hl-palette-actions{border-color:#d0dff3}
+.sb-hl-palette-actions button{color:#253c5c;background:#f8fbff;border:1px solid #c5d8f2;border-radius:6px}
+.sb-hl-palette-actions button:hover{background:#dcecff}
+.form-combo-dropdown .form-combo-item{border-radius:5px}
+.form-combo-dropdown .form-combo-item:hover{background:#e0edff}
+.form-combo-dropdown .form-combo-item.selected{background:#3979e9;color:#fff}
+.form-combo-dropdown .form-combo-item.selected:hover{background:#225cbc;color:#fff}
+.dialog-tabs{background:rgba(229,239,253,.75)}
+.font-picker-menu :is(button,input,select,textarea):focus-visible,.context-menu :is(button,input,select,textarea):focus-visible,.sb-hl-palette :is(button,input,select,textarea):focus-visible{outline:2px solid #2868cc;outline-offset:2px}
+@media(prefers-reduced-transparency:reduce){.font-picker-menu,.context-menu,.sb-hl-palette,.form-combo-dropdown{background:#f8fbff;backdrop-filter:none;-webkit-backdrop-filter:none}}
+
+/* The toolbar's split-button menus and compact-screen overflow are separate
+   popovers, so they need their own surface rather than the menu-bar rules. */
+.tb-split-menu,.sb-overflow-host.open .sb-overflow-panel{
+  color:#253c5c;background:#f8fbff;border-color:#c5d8f2;border-radius:10px;
+  box-shadow:0 12px 35px rgba(50,80,125,.20),inset 0 1px rgba(255,255,255,.95);
+}
+.tb-split-item{color:#253c5c}
+.tb-split-item:hover,.tb-split-item:focus-visible{background:#e0edff;color:#204c88}
+.tb-split-item:focus-visible{outline:2px solid #2868cc;outline-offset:-2px}
+
+/* Equation suggestions and the document comparison inspector are rendered
+   outside the normal dialog shell and retain their original positioning. */
+.eq-search-results,.eq-autocomplete{background:#f8fbff;border-color:#c5d8f2;box-shadow:0 8px 22px rgba(50,80,125,.16)}
+.eq-search-result-btn:hover,.eq-ac-item:hover,.eq-ac-selected{background:#e0edff}
+.compare-inspector-window{
+  color:#253c5c;background:#f7faff;border-color:#c5d8f2;border-radius:14px;
+  box-shadow:0 22px 60px rgba(35,58,97,.25),0 4px 16px rgba(58,89,143,.12);
+}
+.compare-inspector-head{color:#203b61;background:linear-gradient(110deg,#e6f1ff,#ebe8ff);border-color:#c5d8f2;border-radius:13px 13px 0 0}
+.compare-inspector-window :is(button,input,select,textarea):focus-visible{outline:2px solid #2868cc;outline-offset:2px}
+
+/* The command search is mounted separately from the ordinary dialog shell. */
+.cp-panel{
+  color:#253c5c;
+  background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(237,244,255,.97));
+  border:1px solid rgba(255,255,255,.96);
+  border-radius:14px;
+  box-shadow:0 20px 52px rgba(35,58,97,.23),inset 0 1px rgba(255,255,255,.95);
+  backdrop-filter:blur(22px) saturate(145%);
+  -webkit-backdrop-filter:blur(22px) saturate(145%);
+  max-width:calc(100vw - 24px);
+}
+.cp-input-wrap{background:rgba(231,240,255,.8);border-color:#cadbf1}
+.cp-input-wrap:focus-within{box-shadow:inset 0 -2px #3979e9}
+.cp-item{border-radius:7px;margin:2px 6px}
+.cp-item:hover,.cp-item--selected{background:#dceaff}
+.cp-item-shortcut{color:#4b6280;background:#f7faff;border-color:#cbdcf2;border-radius:5px}
+
+/* Legacy skins otherwise leave square, silver scroll controls in the ribbon. */
+:root[data-theme-skin] #icon-toolbar .tb-scroll-nav{
+  background:rgba(248,251,255,.9);border:1px solid rgba(195,213,238,.8);
+  border-radius:8px;box-shadow:inset 0 1px rgba(255,255,255,.95);
+}
+:root[data-theme-skin] #icon-toolbar .tb-scroll-nav:hover:not(:disabled){background:#e0edff}
+:root[data-theme-skin] #icon-toolbar .tb-btn:hover{border-color:transparent;background:rgba(194,219,255,.72)}
+:root[data-theme-skin] #icon-toolbar .tb-sep:not([hidden]){background:transparent}
+
+@media(prefers-reduced-transparency:reduce){
+  .cp-panel{background:#f7faff;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .cp-input-wrap{background:#e9f2ff}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  #studio-header{background:#eaf1ff}
+  .cp-panel{background:#f7faff}
+}
+
+/* Maintain readable contrast across the light glass surfaces. */
+html:root,html:root[data-theme-effective="dark"],html:root[data-theme-skin][data-theme-effective]{
+  --ui-text-muted:#526782;--ui-text-hint:#526782;--ui-text-placeholder:#526782;
+  --ui-menu-open:#2865cc;--accent-primary:#2865cc;
+}
+#status-bar,:root[data-theme-skin] #status-bar{color:#526782}
+.form-combo-dropdown .form-combo-item.selected{background:#285fbc;color:#fff}
+.dialog-btn-primary,.dialog-btn.dialog-btn-primary{color:#fff;background:linear-gradient(#326ed1,#285fbc);border-color:#285fbc}
+.dialog-btn-primary:not(:disabled):hover,.dialog-btn.dialog-btn-primary:not(:disabled):hover{color:#fff;background:linear-gradient(#2865cc,#2057af);border-color:#2057af}
+
+/* Reviewed visible-glass enhancement */
+/* Glass surfaces: visible depth without obscuring document text or controls. */
+#studio-header {
+  background: linear-gradient(112deg, #c9dfff 0%, #d5d3ff 52%, #bfe8ff 100%);
+  box-shadow: 0 4px 20px rgba(68,100,158,.18), inset 0 1px rgba(255,255,255,.98);
+}
+#menu-bar,:root[data-theme-skin] #menu-bar {
+  background: linear-gradient(105deg,rgba(255,255,255,.50),rgba(242,244,255,.32));
+  border-bottom-color: rgba(255,255,255,.72);
+}
+#icon-toolbar,:root[data-theme-skin] #icon-toolbar {
+  background: radial-gradient(200px circle at var(--glass-x,-300px) var(--glass-y,-300px),rgba(255,255,255,.95),transparent 70%),linear-gradient(110deg,rgba(230,243,255,.48),rgba(234,225,255,.38));
+}
+#icon-toolbar .tb-group:not([hidden]) {
+  background: linear-gradient(155deg,rgba(255,255,255,.78) 0%,rgba(255,255,255,.38) 48%,rgba(218,234,255,.40) 100%);
+  border-color: rgba(255,255,255,.95);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,1),inset 0 -1px 0 rgba(106,146,207,.10),0 4px 12px rgba(64,96,153,.16);
+}
+#style-bar,:root[data-theme-skin] #style-bar {
+  background: radial-gradient(160px circle at var(--glass-x,-300px) var(--glass-y,-300px),rgba(255,255,255,.96),transparent 70%),linear-gradient(120deg,rgba(255,255,255,.79),rgba(236,240,255,.48));
+  border-color: rgba(255,255,255,.96);
+  box-shadow: inset 0 1px 0 #fff,inset 0 -1px rgba(114,146,194,.10),0 4px 14px rgba(64,96,153,.14);
+}
+:root[data-theme-skin] #menu-bar .menu-dropdown,:root[data-theme-skin] #menu-bar .md-sub-panel,.menu-dropdown,.md-sub-panel,.font-picker-menu,.context-menu,.sb-hl-palette,.form-combo-dropdown,.shape-picker,.sb-dropdown-menu,.tb-split-menu,.sb-overflow-host.open .sb-overflow-panel {
+  background: linear-gradient(145deg,rgba(255,255,255,.96),rgba(238,246,255,.96) 60%,rgba(241,238,255,.96));
+  border-color: rgba(255,255,255,.98);
+  box-shadow: 0 14px 36px rgba(40,70,118,.23),inset 0 1px rgba(255,255,255,1);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+}
+.dialog-wrap,.find-dialog,.compare-dialog,.cp-panel {
+  background: linear-gradient(145deg,rgba(255,255,255,.97),rgba(236,245,255,.96) 55%,rgba(239,237,255,.96));
+  border-color: rgba(255,255,255,.98);
+  box-shadow: 0 24px 60px rgba(35,58,97,.28),0 4px 16px rgba(58,89,143,.14),inset 0 1px #fff;
+}
+/* Secondary labels remain readable even over a dark image behind the glass. */
+.dialog-tab,.font-picker-heading,.dialog-close,.find-dialog-close,.compare-dialog-close {color:#4b6280}
+@media(prefers-reduced-transparency:reduce){
+  #studio-header{background:#e1edff;backdrop-filter:none;-webkit-backdrop-filter:none}
+  #icon-toolbar .tb-group:not([hidden]){background:#f5f9ff;backdrop-filter:none;-webkit-backdrop-filter:none}
+  #style-bar,:root[data-theme-skin] #style-bar{background:#f5f9ff;backdrop-filter:none;-webkit-backdrop-filter:none}
+  :root[data-theme-skin] #menu-bar .menu-dropdown,:root[data-theme-skin] #menu-bar .md-sub-panel,.menu-dropdown,.md-sub-panel,.font-picker-menu,.context-menu,.sb-hl-palette,.form-combo-dropdown,.shape-picker,.sb-dropdown-menu,.tb-split-menu,.sb-overflow-host.open .sb-overflow-panel,.dialog-wrap,.find-dialog,.compare-dialog,.cp-panel{background:#f8fbff;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  :root[data-theme-skin] #menu-bar .menu-dropdown,:root[data-theme-skin] #menu-bar .md-sub-panel,.menu-dropdown,.md-sub-panel,.font-picker-menu,.context-menu,.sb-hl-palette,.form-combo-dropdown,.shape-picker,.sb-dropdown-menu,.tb-split-menu,.sb-overflow-host.open .sb-overflow-panel,.dialog-wrap,.find-dialog,.compare-dialog,.cp-panel{background:#f8fbff}
+}

@@ -1,0 +1,445 @@
+--- a/src/document_core/mod.rs
++++ b/src/document_core/mod.rs
+@@ -247,6 +247,7 @@
+     pub(crate) show_control_codes: bool,
+     /// 투명선 표시 여부
+     pub(crate) show_transparent_borders: bool,
++    pub(crate) view_explicit_white_shade: bool,
+     /// 잘림 보기 (body/셀 클리핑 활성화 여부)
+     pub(crate) clip_enabled: bool,
+     /// 디버그 오버레이 표시 여부 (문단/표 경계 + pi/ci 라벨)
+@@ -605,6 +606,7 @@
+             annotate_metric_font: false,
+             show_control_codes: false,
+             show_transparent_borders: false,
++            view_explicit_white_shade: false,
+             clip_enabled: true,
+             debug_overlay: false,
+             respect_vpos_reset: false,
+--- a/src/document_core/commands/document.rs
++++ b/src/document_core/commands/document.rs
+@@ -448,6 +448,7 @@
+             annotate_metric_font: false,
+             show_control_codes: false,
+             show_transparent_borders: false,
++            view_explicit_white_shade: false,
+             clip_enabled: true,
+             debug_overlay: false,
+             respect_vpos_reset: false,
+--- a/src/wasm_api.rs
++++ b/src/wasm_api.rs
+@@ -1117,6 +1117,18 @@
+         self.show_transparent_borders = enabled;
+         self.invalidate_page_tree_cache();
+     }
++
++    /// Display-only legacy interpretation; never serialized into a document.
++    #[wasm_bindgen(js_name = setViewExplicitWhiteShade)]
++    pub fn set_view_explicit_white_shade(&mut self, enabled: bool) {
++        if self.view_explicit_white_shade != enabled {
++            self.view_explicit_white_shade = enabled;
++            self.invalidate_page_tree_cache();
++        }
++    }
++
++    #[wasm_bindgen(js_name = getViewExplicitWhiteShade)]
++    pub fn get_view_explicit_white_shade(&self) -> bool { self.view_explicit_white_shade }
+ 
+     #[wasm_bindgen(js_name = setClipEnabled)]
+     pub fn set_clip_enabled(&mut self, enabled: bool) {
+--- a/src/renderer/mod.rs
++++ b/src/renderer/mod.rs
+@@ -503,6 +503,8 @@
+     pub strike_color: ColorRef,
+     /// 음영 색 (형광펜, 0xFFFFFF = 없음)
+     pub shade_color: ColorRef,
++    #[serde(rename = "whiteShadeVisible", skip_serializing_if = "std::ops::Not::not")]
++    pub white_shade_visible: bool,
+     /// [#7092] 이 run 의 메트릭 표를 그 글꼴 자신의 폭으로 믿을 수 있는지
+     /// (TTF 선언 · 대체 없음). 모르면 거짓 — 종전의 보수적 측정을 따른다.
+     ///
+@@ -590,7 +592,7 @@
+     #[serde(skip_serializing)]
+     pub ascii_punct_latin: Option<Box<LatinSlotMetrics>>,
+ }
+-crate::storage::clone_fields!(TextStyle, {literal_soft_hyphen, text_paint, continuous_shadow, inherited_half_space_em, script_metrics, shadow_offset_percent, space_compression, literal_figure_space, literal_figure_space_em, native_pua_metrics, native_otf_metrics, bidi_layout, emphasis_skip_first_cluster, top_underline_font_size, top_underline_phase, supplemental_metrics, isolated_jamo_font, font_family, font_size, fixed_glyph_advances, source_font_is_hft, source_font_is_ttf, source_verified_hft_bold_tracking, source_hwp3_hft_bold, resolved_font_size, font_position, hft_print_frame, preserve_glyph_ink, color, bold, italic, underline, strikethrough, kerning, letter_spacing, ratio, default_tab_width, tab_stops, auto_tab_right, auto_left_tab_position, available_width, line_x_offset, text_start_offset, right_tab_block_width_override, tab_leaders, inline_tabs, extra_word_spacing, unjustified_leading_spaces, extra_char_spacing, extra_dash_advance, outline_type, shadow_type, shadow_color, shadow_offset_x, shadow_offset_y, emboss, engrave, superscript, subscript, emphasis_dot, underline_shape, strike_shape, underline_color, strike_color, shade_color, font_metric_trusted, glyph_fallback_advance_explicit, metric_font_family, original_glyph_metric_family, font_space_em, layout_half_space, regenerated_font_metrics, hft_hangul_face, hft_font_face, hft_fullwidth_dot, ascii_punct_latin});
++crate::storage::clone_fields!(TextStyle, {literal_soft_hyphen, text_paint, continuous_shadow, inherited_half_space_em, script_metrics, shadow_offset_percent, space_compression, literal_figure_space, literal_figure_space_em, native_pua_metrics, native_otf_metrics, bidi_layout, emphasis_skip_first_cluster, top_underline_font_size, top_underline_phase, supplemental_metrics, isolated_jamo_font, font_family, font_size, fixed_glyph_advances, source_font_is_hft, source_font_is_ttf, source_verified_hft_bold_tracking, source_hwp3_hft_bold, resolved_font_size, font_position, hft_print_frame, preserve_glyph_ink, color, bold, italic, underline, strikethrough, kerning, letter_spacing, ratio, default_tab_width, tab_stops, auto_tab_right, auto_left_tab_position, available_width, line_x_offset, text_start_offset, right_tab_block_width_override, tab_leaders, inline_tabs, extra_word_spacing, unjustified_leading_spaces, extra_char_spacing, extra_dash_advance, outline_type, shadow_type, shadow_color, shadow_offset_x, shadow_offset_y, emboss, engrave, superscript, subscript, emphasis_dot, underline_shape, strike_shape, underline_color, strike_color, shade_color, white_shade_visible, font_metric_trusted, glyph_fallback_advance_explicit, metric_font_family, original_glyph_metric_family, font_space_em, layout_half_space, regenerated_font_metrics, hft_hangul_face, hft_font_face, hft_fullwidth_dot, ascii_punct_latin});
+ 
+ /// [#7418] 영문 슬롯의 기본 메트릭 — [`TextStyle::ascii_punct_latin`] 참조.
+ #[derive(Debug, Clone, PartialEq)]
+@@ -935,6 +937,7 @@
+             underline_color: 0,
+             strike_color: 0,
+             shade_color: 0x00FFFFFF,
++            white_shade_visible: false,
+             font_metric_trusted: false,
+             native_pua_metrics: None,
+             native_otf_metrics: None,
+--- a/src/renderer/layout/text_measurement.rs
++++ b/src/renderer/layout/text_measurement.rs
+@@ -1080,6 +1080,7 @@
+             underline_color: cs.underline_color,
+             strike_color: cs.strike_color,
+             shade_color: cs.shade_color,
++            white_shade_visible: false,
+             // [#7418] 한글 등 영문 외 슬롯 run 에서 ASCII 구두점은 영문 슬롯 메트릭으로 잰다.
+             ascii_punct_latin: (lang_index != 1 && cs.ascii_punct_latin_slot)
+                 .then(|| {
+--- a/src/paint/paint_op.rs
++++ b/src/paint/paint_op.rs
+@@ -2113,6 +2113,7 @@
+     pub underline_color: ColorRef,
+     pub strike_color: ColorRef,
+     pub shade_color: ColorRef,
++    pub white_shade_visible: bool,
+ }
+ 
+ impl From<&TextStyle> for PaintTextStyle {
+@@ -2146,6 +2147,7 @@
+             underline_color: style.underline_color,
+             strike_color: style.strike_color,
+             shade_color: style.shade_color,
++            white_shade_visible: style.white_shade_visible,
+         }
+     }
+ }
+@@ -2185,6 +2187,7 @@
+             && self.emphasis_dot == 0
+             // [#4155] 종전엔 흰색만 "음영 없음"으로 봐서, 미지정 잔재 0 을 가진 텍스트
+             // (HWP3 변환본 전건)가 늘 fill-only 경로에서 빠졌다. 판정 정본은 model::color.
++            && !self.white_shade_visible
+             && crate::model::color::char_shade(self.shade_color).is_none()
+     }
+ }
+--- a/src/document_core/queries/rendering.rs
++++ b/src/document_core/queries/rendering.rs
+@@ -1301,6 +1301,17 @@
+             }
+         }
+     }
++}
++
++// Runs after layout, so visibility cannot affect line breaking or measurements.
++fn mark_explicit_white_runs(node: &mut crate::renderer::render_tree::RenderNode, shapes: &[crate::model::style::CharShape]) {
++    use crate::renderer::render_tree::RenderNodeType;
++    if let RenderNodeType::TextRun(run) = &mut node.node_type {
++        run.style.white_shade_visible = run.char_shape_id
++            .and_then(|id| shapes.get(id as usize))
++            .is_some_and(|shape| shape.shade_color == 0x00ff_ffff && run.style.shade_color == 0x00ff_ffff);
++    }
++    for child in &mut node.children { mark_explicit_white_runs(child, shapes); }
+ }
+ 
+ impl DocumentCore {
+@@ -8672,6 +8683,9 @@
+         // 두 그림의 미세한 세로 스케일 차이로 인한 잔상(이중 라인) 제거.
+         // build 직후 1회만 적용 — 모든 렌더러(SVG/Canvas/Skia/HTML/Layer) 공통.
+         tree.clip_overlapping_same_bin_images();
++        if self.view_explicit_white_shade {
++            mark_explicit_white_runs(&mut tree.root, &self.document.doc_info.char_shapes);
++        }
+         Ok(tree)
+     }
+ 
+--- a/src/renderer/svg.rs
++++ b/src/renderer/svg.rs
+@@ -429,6 +429,7 @@
+                 mark.style.emphasis_dot = 0;
+                 mark.style.shadow_type = 0;
+                 mark.style.shade_color = crate::model::color::NONE;
++                mark.style.white_shade_visible = false;
+                 self.with_layer_text_rotation(rotation, *bbox, |renderer| {
+                     renderer.with_suppressed_text_glyphs(|renderer| {
+                         renderer.render_layer_payload_node(
+@@ -450,6 +451,7 @@
+                 leader.style.emphasis_dot = 0;
+                 leader.style.shadow_type = 0;
+                 leader.style.shade_color = crate::model::color::NONE;
++                leader.style.white_shade_visible = false;
+                 self.with_layer_text_rotation(rotation, *bbox, |renderer| {
+                     renderer.with_suppressed_text_glyphs(|renderer| {
+                         renderer.render_layer_payload_node(
+@@ -476,6 +478,7 @@
+                 decoration.style.tab_leaders.clear();
+                 decoration.style.shadow_type = 0;
+                 decoration.style.shade_color = crate::model::color::NONE;
++                decoration.style.white_shade_visible = false;
+                 decoration.style.underline = if *kind == TextDecorationKind::Underline {
+                     run.style.underline
+                 } else {
+@@ -3605,7 +3608,7 @@
+ 
+         // 형광펜 배경 (CharShape.shade_color 기반 — web_canvas.rs와 동일 로직)
+         if !self.suppress_text_glyphs
+-            && crate::model::color::char_shade(style.shade_color).is_some()
++            && ((style.white_shade_visible && style.shade_color == 0x00ff_ffff) || crate::model::color::char_shade(style.shade_color).is_some())
+         {
+             let text_width = *char_positions.last().unwrap_or(&0.0);
+             if text_width > 0.0 {
+--- a/src/renderer/web_canvas.rs
++++ b/src/renderer/web_canvas.rs
+@@ -813,6 +813,7 @@
+             projected.rotation = 0.0;
+             projected.style.shadow_type = 0;
+             projected.style.shade_color = crate::model::color::NONE;
++                projected.style.white_shade_visible = false;
+         }
+ 
+         let previous_marks = (self.show_paragraph_marks, self.show_control_codes);
+@@ -2732,7 +2733,7 @@
+ 
+         if !self.suppress_text_glyphs {
+             // 형광펜 배경 (CharShape.shade_color 기반 — 편집기에서 적용한 형광펜)
+-            if crate::model::color::char_shade(style.shade_color).is_some() {
++            if ((style.white_shade_visible && style.shade_color == 0x00ff_ffff) || crate::model::color::char_shade(style.shade_color).is_some()) {
+                 let text_width = *char_positions.last().unwrap_or(&0.0);
+                 if text_width > 0.0 {
+                     self.ctx
+--- a/src/renderer/html.rs
++++ b/src/renderer/html.rs
+@@ -387,7 +387,7 @@
+         }
+ 
+         // 형광펜 배경 (CharShape.shade_color 기반 — 편집기에서 적용한 형광펜)
+-        if crate::model::color::char_shade(style.shade_color).is_some() {
++        if ((style.white_shade_visible && style.shade_color == 0x00ff_ffff) || crate::model::color::char_shade(style.shade_color).is_some()) {
+             css.push_str(&format!(
+                 "background-color:{};",
+                 color_to_css(style.shade_color)
+--- a/src/renderer/skia/text_replay.rs
++++ b/src/renderer/skia/text_replay.rs
+@@ -404,7 +404,7 @@
+                     .map(|p| p.segments(text.chars().count().saturating_sub(trim)))
+                     .unwrap_or_else(|| vec![(0.0, f64::from(text_width))]);
+                 if !suppress_glyphs
+-                    && crate::model::color::char_shade(style.shade_color).is_some()
++                    && ((style.white_shade_visible && style.shade_color == 0x00ff_ffff) || crate::model::color::char_shade(style.shade_color).is_some())
+                     && text_width > 0.0
+                 {
+                     let mut shade = Paint::default();
+--- a/src/renderer/canvaskit_policy.rs
++++ b/src/renderer/canvaskit_policy.rs
+@@ -2242,7 +2242,7 @@
+         || run.style.shadow_type != 0
+         || run.style.emboss
+         || run.style.engrave
+-        || crate::model::color::char_shade(run.style.shade_color).is_some()
++        || ((run.style.white_shade_visible && run.style.shade_color == 0x00ff_ffff) || crate::model::color::char_shade(run.style.shade_color).is_some())
+         || (run.style.ratio - 1.0).abs() > f64::EPSILON;
+     let has_old_hangul = display_text.chars().any(|ch| {
+         matches!(
+--- a/src/paint/text_v2.rs
++++ b/src/paint/text_v2.rs
+@@ -835,7 +835,7 @@
+         || run.style.emphasis_dot != 0
+         // [#4155] 종전엔 마스크 없이 흰색과만 비교해 "음영 없음" sentinel 0xFFFFFFFF 와
+         // 미지정 잔재 0 이 둘 다 효과 있음으로 샜다. 판정 정본은 model::color 하나다.
+-        || crate::model::color::char_shade(run.style.shade_color).is_some()
++        || ((run.style.white_shade_visible && run.style.shade_color == 0x00ff_ffff) || crate::model::color::char_shade(run.style.shade_color).is_some())
+     {
+         reasons.push("textVisualEffect");
+     }
+--- a/src/paint/paper_viewport.rs
++++ b/src/paint/paper_viewport.rs
+@@ -393,7 +393,7 @@
+             PaintOp::Path { path, .. } => Self::shape_has_print_solid_fill(&path.style),
+             PaintOp::TextRun { run, .. } | PaintOp::CharOverlap { run, .. } => {
+                 !run.text.is_empty()
+-                    && crate::model::color::char_shade(run.style.shade_color).is_some()
++                    && ((run.style.white_shade_visible && run.style.shade_color == 0x00ff_ffff) || crate::model::color::char_shade(run.style.shade_color).is_some())
+             }
+             // 종이 clear, raster image, glyph 윤곽은 source의 polygon fill이 아니다.
+             _ => false,
+@@ -419,7 +419,7 @@
+             RenderNodeType::Path(path) => Self::shape_has_print_solid_fill(&path.style),
+             RenderNodeType::TextRun(run) => {
+                 !run.text.is_empty()
+-                    && crate::model::color::char_shade(run.style.shade_color).is_some()
++                    && ((run.style.white_shade_visible && run.style.shade_color == 0x00ff_ffff) || crate::model::color::char_shade(run.style.shade_color).is_some())
+             }
+             _ => false,
+         };
+--- a/src/paint/json.rs
++++ b/src/paint/json.rs
+@@ -1886,6 +1886,7 @@
+         json_escape(&color_ref_to_css(style.shade_color)),
+         style.emphasis_dot,
+     );
++    if style.white_shade_visible { buf.push_str(",\"whiteShadeVisible\":true"); }
+     if style.kerning {
+         buf.push_str(",\"kerning\":true");
+     }
+@@ -1944,6 +1945,7 @@
+         json_escape(&color_ref_to_css(style.shade_color)),
+         style.emphasis_dot,
+     );
++    if style.white_shade_visible { buf.push_str(",\"whiteShadeVisible\":true"); }
+     if let Some(paint) = style.text_paint {
+         buf.push_str(",\"textPaint\":");
+         buf.push_str(&serde_json::to_string(&paint).expect("finite resolved text paint"));
+--- a/rhwp-studio/src/view/canvaskit-renderer.ts
++++ b/rhwp-studio/src/view/canvaskit-renderer.ts
+@@ -239,6 +239,7 @@
+     || (style.shadowType ?? 0) !== 0
+     || style.emboss === true
+     || style.engrave === true
++    || (style.whiteShadeVisible === true && shadeColor === '#ffffff')
+     || (shadeColor !== '#ffffff' && shadeColor !== '#000000')
+     || Math.abs((style.ratio ?? 1) - 1) > Number.EPSILON;
+ }
+@@ -3663,7 +3664,7 @@
+         const textWidth = hasLayoutPositions
+           ? replayPositions!.at(-1) ?? op.bbox.width
+           : op.bbox.width;
+-        if (textWidth > 0 && shadeColor !== '#ffffff' && shadeColor !== '#000000') {
++        if (textWidth > 0 && ((style.whiteShadeVisible === true && shadeColor === '#ffffff') || (shadeColor !== '#ffffff' && shadeColor !== '#000000'))) {
+           const shadePaint = this.makeFillPaint(shadeColor);
+           effectPaints.push(shadePaint);
+           canvas.drawRect(
+--- a/rhwp-studio/src/view/canvaskit/glyph-run-fonts.ts
++++ b/rhwp-studio/src/view/canvaskit/glyph-run-fonts.ts
+@@ -594,5 +594,5 @@
+     && style.superscript !== true
+     && style.subscript !== true
+     && (style.emphasisDot ?? 0) === 0
+-    && shadeColor === '#ffffff';
+-}
++    && shadeColor === '#ffffff' && style.whiteShadeVisible !== true;
++}
+--- a/rhwp-studio/src/view/glyph-outline-payload-status.ts
++++ b/rhwp-studio/src/view/glyph-outline-payload-status.ts
+@@ -61,6 +61,7 @@
+     && style.textPaint === undefined
+     && (style.shadowType ?? 0) === 0 && (style.outlineType ?? 0) === 0
+     && [style.shadowOffsetX ?? 0, style.shadowOffsetY ?? 0].every(isPortableGlyphScalar)
++    && style.whiteShadeVisible !== true
+     && (shade === '#ffffff' || shade === '#000000');
+ }
+ 
+--- a/rhwp-studio/src/core/types.ts
++++ b/rhwp-studio/src/core/types.ts
+@@ -1229,6 +1229,8 @@
+   underlineColor?: string;
+   strikeColor?: string;
+   shadeColor?: string;
++  /** Per-document viewing override, never part of the saved document. */
++  whiteShadeVisible?: boolean;
+   emphasisDot?: number;
+ }
+ 
+--- a/rhwp-studio/index.html
++++ b/rhwp-studio/index.html
+@@ -112,6 +112,7 @@
+           <div class="md-item" data-cmd="view:ctrl-mark"><span class="md-icon icon-ctrl-mark"></span><span class="md-label" data-i18n="command.view.ctrlMark.label">조판 부호</span><span class="md-shortcut">Ctrl+G,C</span></div>
+           <div class="md-item" data-cmd="view:para-mark"><span class="md-icon icon-para-mark"></span><span class="md-label" data-i18n="command.view.paraMark.label">문단 부호</span><span class="md-shortcut">Ctrl+G,T</span></div>
+           <div class="md-item" data-cmd="view:border-transparent"><span class="md-icon"></span><span class="md-label" data-i18n="command.view.borderTransparent.label">투명 선</span><span class="md-shortcut">Alt+V,T</span></div>
++          <div class="md-item" role="menuitemcheckbox" aria-checked="false" data-cmd="view:white-shade" title="본문·표·머리말·꼬리말에서 지원합니다. 일부 각주와 그림 안 글자에는 적용되지 않습니다. 이전 문서의 기본 배경도 흰색으로 표시될 수 있습니다."><span class="md-icon"></span><span class="md-label" data-i18n="command.view.whiteShade.label">흰 글자 음영 보기 (실험)</span></div>
+           <div class="md-item" data-cmd="view:toggle-clip"><span class="md-icon"></span><span class="md-label" data-i18n="command.view.toggleClip.label">잘림 보기</span></div>
+           <div class="md-item" data-cmd="view:toggle-grid"><span class="md-icon icon-grid"></span><span class="md-label" data-i18n="command.view.toggleGrid.label">격자 보기</span></div>
+           <div class="md-item" data-cmd="view:grid-settings"><span class="md-icon icon-grid"></span><span class="md-label" data-i18n="command.view.gridSettings.label">격자 설정</span></div>
+--- a/rhwp-studio/src/i18n/locales/ko.ts
++++ b/rhwp-studio/src/i18n/locales/ko.ts
+@@ -367,6 +367,7 @@
+   "command.table.transposePaste.label": "행/열 바꿈 붙여넣기",
+   "command.tool.options.label": "환경 설정",
+   "command.view.borderTransparent.label": "투명 선",
++  "command.view.whiteShade.label": "흰 글자 음영 보기 (실험)",
+   "command.view.ctrlMark.label": "조판 부호",
+   "command.view.ctrlMark.toolbarLabel": "조판\n부호",
+   "command.view.ctrlMark.tooltip": "조판 부호",
+--- a/rhwp-studio/src/i18n/locales/en.ts
++++ b/rhwp-studio/src/i18n/locales/en.ts
+@@ -367,6 +367,7 @@
+   "command.table.transposePaste.label": "Paste Transposed",
+   "command.tool.options.label": "Preferences",
+   "command.view.borderTransparent.label": "Transparent Line",
++  "command.view.whiteShade.label": "Show white character shading (experimental)",
+   "command.view.ctrlMark.label": "Formatting Marks",
+   "command.view.ctrlMark.toolbarLabel": "Formatting\nMarks",
+   "command.view.ctrlMark.tooltip": "Formatting Marks",
+--- a/rhwp-studio/src/core/wasm-bridge.ts
++++ b/rhwp-studio/src/core/wasm-bridge.ts
+@@ -3481,6 +3481,17 @@
+     this.doc.setShowTransparentBorders(enabled);
+   }
+ 
++  /** View-only setting attached to the current document; it is not saved. */
++  getViewExplicitWhiteShade(): boolean {
++    if (!this.doc) return false;
++    return (this.doc as any).getViewExplicitWhiteShade();
++  }
++
++  setViewExplicitWhiteShade(enabled: boolean): void {
++    if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
++    (this.doc as any).setViewExplicitWhiteShade(enabled);
++  }
++
+   setClipEnabled(enabled: boolean): void {
+     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
+     this.doc.setClipEnabled(enabled);
+--- a/rhwp-studio/src/core/mutation-method-registry.ts
++++ b/rhwp-studio/src/core/mutation-method-registry.ts
+@@ -90,7 +90,7 @@
+ export const EXCLUDED_NON_DOCUMENT: readonly string[] = [
+   'createNewDocument', // 수명주기 — 히스토리는 deactivate 에서 별도 초기화
+   'clearLayerResourceCache', // 렌더 캐시
+-  'setShowParagraphMarks', 'setShowControlCodes', 'setShowTransparentBorders', // 표시 토글
++  'setShowParagraphMarks', 'setShowControlCodes', 'setShowTransparentBorders', 'setViewExplicitWhiteShade', // 표시 토글
+   'setClipEnabled', // 렌더 클립 옵션
+   'setFontEnvironment', // 문서 IR·저장 줄·편집 히스토리를 바꾸지 않는 렌더 글꼴 환경
+   'setActiveField', 'clearActiveField', // 편집 세션 상태 (직렬화 비대상)
+--- a/rhwp-studio/src/command/commands/view.ts
++++ b/rhwp-studio/src/command/commands/view.ts
+@@ -137,6 +137,14 @@
+ export function syncToolboxMenu(): void {
+   const view = userSettings.getViewSettings();
+   applyToolboxVisibility(document, { basic: view.toolbarBasic, format: view.toolbarFormat });
++}
++
++/** Keep the checkbox bound to the current document, not browser-wide settings. */
++export function syncWhiteShadeMenu(enabled: boolean): void {
++  document.querySelectorAll('[data-cmd="view:white-shade"]').forEach(el => {
++    el.classList.toggle('active', enabled);
++    el.setAttribute('aria-checked', String(enabled));
++  });
+ }
+ 
+ function refreshCaretAfterViewChange(services: Parameters<CommandDef['execute']>[0]): void {
+@@ -381,6 +389,18 @@
+     },
+   },
+   {
++    id: 'view:white-shade',
++    label: t('command.view.whiteShade.label'),
++    canExecute: (ctx) => ctx.hasDocument,
++    execute(services) {
++      const next = !services.wasm.getViewExplicitWhiteShade();
++      services.wasm.setViewExplicitWhiteShade(next);
++      syncWhiteShadeMenu(next);
++      refreshCaretAfterViewChange(services);
++      services.eventBus.emit('document-view-changed');
++    },
++  },
++  {
+     id: 'view:toggle-clip',
+     label: t('command.view.toggleClip.label'),
+     canExecute: (ctx) => ctx.hasDocument,
+--- a/rhwp-studio/src/main.ts
++++ b/rhwp-studio/src/main.ts
+@@ -38,7 +38,7 @@
+ import { handleDocumentSelectAllShortcut, isTextEditingTarget } from '@/command/document-shortcut-guard';
+ import { confirmSaveBeforeReplacingDocument, fileCommands } from '@/command/commands/file';
+ import { editCommands } from '@/command/commands/edit';
+-import { syncClipMenu, syncTextMarkMenu, syncToolboxMenu, viewCommands } from '@/command/commands/view';
++import { syncClipMenu, syncTextMarkMenu, syncToolboxMenu, syncWhiteShadeMenu, viewCommands } from '@/command/commands/view';
+ import { formatCommands } from '@/command/commands/format';
+ import { insertCommands } from '@/command/commands/insert';
+ import { tableCommands } from '@/command/commands/table';
+@@ -1531,6 +1531,7 @@
+     totalSections = docInfo.sectionCount ?? 1;
+     sbSection().textContent = t('ui.sbSection.text', { p1: 1, p2: totalSections });
+     applySavedTextMarkSettings();
++    syncWhiteShadeMenu(wasm.getViewExplicitWhiteShade());
+     console.log('[initDoc] 3. inputHandler deactivate');
+     inputHandler?.deactivate();
+     console.log('[initDoc] 4. canvasView loadDocument');

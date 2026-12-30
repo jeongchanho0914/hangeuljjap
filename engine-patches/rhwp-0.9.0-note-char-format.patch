@@ -1,0 +1,157 @@
+--- a/src/document_core/commands/footnote_ops.rs
++++ b/src/document_core/commands/footnote_ops.rs
+@@ -2,9 +2,9 @@
+ 
+ use super::super::helpers::{
+     build_tab_def_from_json, json_escape, json_has_border_keys, json_has_tab_keys, parse_json_i16_array,
+-    parse_para_shape_mods,
++    parse_para_shape_mods, parse_char_shape_mods,
+ };
+-use super::formatting::{para_shape_mods_affect_text_flow, restore_para_meta};
++use super::formatting::{char_shape_mods_affect_text_flow, para_shape_mods_affect_text_flow, restore_para_meta};
+ use crate::document_core::DocumentCore;
+ use crate::error::HwpError;
+ use crate::model::control::Control;
+@@ -358,6 +358,103 @@
+         }
+     }
+ 
++    /// Read character properties from a footnote/endnote paragraph.
++    pub fn get_char_properties_in_footnote_native(
++        &self, section_idx: usize, para_idx: usize, control_idx: usize,
++        fn_para_idx: usize, char_offset: usize,
++    ) -> Result<String, HwpError> {
++        let paragraph = self.get_footnote_paragraph_ref(section_idx, para_idx, control_idx, fn_para_idx)
++            .ok_or_else(|| HwpError::RenderError("각주/미주 문단을 찾을 수 없습니다".to_string()))?;
++        if char_offset > paragraph.text.chars().count() {
++            return Err(HwpError::RenderError("각주/미주 문자 범위 초과".to_string()));
++        }
++        Ok(self.build_char_properties_json(paragraph, char_offset))
++    }
++
++    /// Apply one character shape change to a validated selection in one note paragraph.
++    #[allow(clippy::too_many_arguments)]
++    pub fn apply_char_format_in_footnote_native(
++        &mut self,
++        section_idx: usize,
++        para_idx: usize,
++        control_idx: usize,
++        fn_para_idx: usize,
++        start_offset: usize,
++        end_offset: usize,
++        props_json: &str,
++    ) -> Result<String, HwpError> {
++        let paragraph = self.get_footnote_paragraph_ref(section_idx, para_idx, control_idx, fn_para_idx)
++            .ok_or_else(|| HwpError::RenderError("각주/미주 문단을 찾을 수 없습니다".to_string()))?;
++        let len = paragraph.text.chars().count();
++        if start_offset > end_offset || end_offset > len {
++            return Err(HwpError::RenderError("각주/미주 글자 범위를 확인할 수 없습니다".to_string()));
++        }
++        if start_offset == end_offset { return Ok("{\"ok\":true}".to_string()); }
++        let base_ids = paragraph.char_shape_ids_in_range(start_offset, end_offset);
++        if base_ids.is_empty() { return Err(HwpError::RenderError("기존 글자 모양을 찾을 수 없습니다".to_string())); }
++        let parsed: serde_json::Value = serde_json::from_str(props_json)
++            .map_err(|_| HwpError::RenderError("글자 서식 정보를 확인할 수 없습니다".to_string()))?;
++        if !parsed.is_object() { return Err(HwpError::RenderError("글자 서식 정보를 확인할 수 없습니다".to_string())); }
++        let language_names = if let Some(changes) = parsed.get("fontLanguageChanges") {
++            let map = changes.as_object().ok_or_else(|| HwpError::RenderError("언어별 글꼴 정보를 확인할 수 없습니다".to_string()))?;
++            if map.is_empty() { return Err(HwpError::RenderError("언어별 글꼴 정보가 비어 있습니다".to_string())); }
++            let mut requested = Vec::new();
++            for (key, value) in map {
++                let lang = key.parse::<usize>().ok().filter(|n| *n < 7 && n.to_string() == *key)
++                    .ok_or_else(|| HwpError::RenderError("글꼴 언어를 확인할 수 없습니다".to_string()))?;
++                let name = value.as_str().filter(|s| !s.is_empty() && s.len() <= 512)
++                    .ok_or_else(|| HwpError::RenderError("글꼴 이름을 확인할 수 없습니다".to_string()))?;
++                requested.push((lang, name.to_string()));
++            }
++            Some(requested)
++        } else { None };
++        let mut existing_fonts = std::collections::HashMap::new();
++        if language_names.is_some() {
++            for id in &base_ids {
++                let shape = self.document.doc_info.char_shapes.get(*id as usize)
++                    .ok_or_else(|| HwpError::RenderError("기존 글꼴을 확인할 수 없습니다".to_string()))?;
++                existing_fonts.insert(*id, shape.font_ids);
++            }
++        }
++        let mut mods = parse_char_shape_mods(props_json);
++        if json_has_border_keys(props_json) {
++            mods.border_fill_id = Some(self.create_border_fill_from_json(props_json));
++        }
++        let ids = if let Some(requested) = language_names {
++            let mut changes = Vec::new();
++            for (lang, name) in requested {
++                let id = self.find_or_create_font_id_for_lang(lang, &name);
++                if !(0..=u16::MAX as i32).contains(&id) {
++                    return Err(HwpError::RenderError("글꼴을 등록할 수 없습니다".to_string()));
++                }
++                changes.push((lang, id as u16));
++            }
++            let mut mapped = std::collections::HashMap::new();
++            for id in base_ids {
++                let mut per = mods.clone();
++                let mut fonts = existing_fonts[&id];
++                for (lang, replacement) in &changes { fonts[*lang] = *replacement; }
++                per.font_id = None;
++                per.font_ids = Some(fonts);
++                mapped.insert(id, self.document.find_or_create_char_shape(id, &per));
++            }
++            mapped
++        } else { self.document.modified_char_shape_ids(base_ids, &mods) };
++        self.get_footnote_paragraph_mut(section_idx, para_idx, control_idx, fn_para_idx)?
++            .try_map_char_shape_range(start_offset, end_offset, |id| {
++                ids.get(&id).copied().ok_or_else(|| HwpError::RenderError(format!("글자 모양 변환 ID {id} 누락")))
++            })?;
++        if char_shape_mods_affect_text_flow(&mods) {
++            self.reflow_footnote_paragraph(section_idx, para_idx, control_idx, fn_para_idx);
++        }
++        self.document.sections[section_idx].raw_stream = None;
++        self.rebuild_section_deferred_in_batch(section_idx);
++        self.event_log.push(DocumentEvent::CharFormatChanged {
++            section: section_idx, para: para_idx, start: start_offset, end: end_offset,
++        });
++        Ok("{\"ok\":true}".to_string())
++    }
++
+     /// 각주/미주 내부 문단 속성 조회.
+     pub fn get_para_properties_in_footnote_native(
+         &self,
+--- a/src/wasm_api.rs
++++ b/src/wasm_api.rs
+@@ -5715,6 +5715,36 @@
+             char_offset as usize,
+         )
+         .map_err(|e| e.into())
++    }
++
++    /// Read character properties at a note position.
++    #[wasm_bindgen(js_name = getCharPropertiesInFootnote)]
++    pub fn get_char_properties_in_footnote(
++        &self, section_idx: u32, para_idx: u32, control_idx: u32,
++        fn_para_idx: u32, char_offset: u32,
++    ) -> Result<String, JsValue> {
++        self.get_char_properties_in_footnote_native(
++            section_idx as usize, para_idx as usize, control_idx as usize,
++            fn_para_idx as usize, char_offset as usize,
++        ).map_err(|e| e.into())
++    }
++
++    /// Apply character properties to one footnote/endnote paragraph range.
++    #[wasm_bindgen(js_name = applyCharFormatInFootnote)]
++    pub fn apply_char_format_in_footnote(
++        &mut self,
++        section_idx: u32,
++        para_idx: u32,
++        control_idx: u32,
++        fn_para_idx: u32,
++        start_offset: u32,
++        end_offset: u32,
++        props_json: &str,
++    ) -> Result<String, JsValue> {
++        self.apply_char_format_in_footnote_native(
++            section_idx as usize, para_idx as usize, control_idx as usize,
++            fn_para_idx as usize, start_offset as usize, end_offset as usize, props_json,
++        ).map_err(|e| e.into())
+     }
+ 
+     /// 각주/미주 내부 문단 속성 조회

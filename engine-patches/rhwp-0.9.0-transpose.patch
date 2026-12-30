@@ -1,0 +1,388 @@
+--- a/src/model/table.rs
++++ b/src/model/table.rs
+@@ -192,7 +192,13 @@
+ pub struct TableTransposeData {
+     pub source_rows: u16,
+     pub source_cols: u16,
++    pub source_row_heights: Vec<HwpUnit>,
++    pub source_column_widths: Vec<HwpUnit>,
+     pub cells: Vec<Vec<Vec<Paragraph>>>,
++    /// Cell attributes at copy time; paragraphs are stored in `cells`.
++    pub cell_attributes: Vec<Vec<Cell>>,
++    /// Clipped source zones in selection-relative coordinates and original layer order.
++    pub zones: Vec<TableZone>,
+ }
+ 
+ fn distribute_hwp_units(total: HwpUnit, count: u16) -> Vec<HwpUnit> {
+@@ -1223,7 +1229,7 @@
+         self.cells.get_mut(cell_idx)
+     }
+ 
+-    fn validate_unmerged_rect(
++    pub(crate) fn validate_unmerged_rect(
+         &self,
+         start_row: u16,
+         start_col: u16,
+@@ -1270,23 +1276,49 @@
+ 
+         let source_rows = end_row - start_row + 1;
+         let source_cols = end_col - start_col + 1;
++        let row_heights=self.get_row_heights();
++        let column_widths=self.get_column_widths();
++        if row_heights.len() <= end_row as usize || column_widths.len() <= end_col as usize {
++            return Err("복사할 표의 행 또는 열 크기를 확인할 수 없습니다".to_string());
++        }
+         let mut cells = Vec::with_capacity(source_rows as usize);
++        let mut cell_attributes = Vec::with_capacity(source_rows as usize);
+ 
+         for row in start_row..=end_row {
+             let mut row_cells = Vec::with_capacity(source_cols as usize);
++            let mut row_attributes = Vec::with_capacity(source_cols as usize);
+             for col in start_col..=end_col {
+                 let cell_idx = self
+                     .cell_index_at(row, col)
+                     .ok_or_else(|| format!("셀 ({},{})을 찾을 수 없습니다", row, col))?;
++                if self.cells[cell_idx].width != column_widths[col as usize] || self.cells[cell_idx].height != row_heights[row as usize] {
++                    return Err("복사할 표의 셀 크기가 행·열 격자와 일치하지 않습니다".to_string());
++                }
+                 row_cells.push(self.cells[cell_idx].paragraphs.clone());
++                let mut attributes = self.cells[cell_idx].clone();
++                attributes.paragraphs.clear();
++                row_attributes.push(attributes);
+             }
+             cells.push(row_cells);
+-        }
++            cell_attributes.push(row_attributes);
++        }
++
++        let zones = self.zones.iter().filter_map(|zone| {
++            let sr=zone.start_row.max(start_row); let sc=zone.start_col.max(start_col);
++            let er=zone.end_row.min(end_row); let ec=zone.end_col.min(end_col);
++            if sr>er || sc>ec { return None; }
++            Some(TableZone {start_row:sr-start_row, start_col:sc-start_col,
++                end_row:er-start_row, end_col:ec-start_col, border_fill_id:zone.border_fill_id})
++        }).collect();
+ 
+         Ok(TableTransposeData {
+             source_rows,
+             source_cols,
++            source_row_heights: row_heights[start_row as usize..=end_row as usize].to_vec(),
++            source_column_widths: column_widths[start_col as usize..=end_col as usize].to_vec(),
+             cells,
++            cell_attributes,
++            zones,
+         })
+     }
+ 
+@@ -1310,6 +1342,15 @@
+         {
+             return Err("행/열 바꿈 복사 데이터의 행/열 크기가 일치하지 않습니다".to_string());
+         }
++        if data.cell_attributes.len() != data.source_rows as usize || data.cell_attributes.iter().any(|r| r.len()!=data.source_cols as usize) {
++            return Err("행/열 바꿈 서식 데이터의 크기가 일치하지 않습니다".to_string());
++        }
++        if data.source_row_heights.len()!=data.source_rows as usize || data.source_column_widths.len()!=data.source_cols as usize || data.source_row_heights.contains(&0) || data.source_column_widths.contains(&0) {
++            return Err("복사한 셀의 행 또는 열 크기를 확인할 수 없습니다".to_string());
++        }
++        if data.zones.iter().any(|z| z.start_row > z.end_row || z.start_col > z.end_col || z.end_row >= data.source_rows || z.end_col >= data.source_cols) {
++            return Err("행/열 바꿈 영역 서식 범위가 유효하지 않습니다".to_string());
++        }
+ 
+         let target_rows = data.source_cols;
+         let target_cols = data.source_rows;
+@@ -1320,6 +1361,40 @@
+             .checked_add(target_cols - 1)
+             .ok_or_else(|| "대상 열 범위가 너무 큽니다".to_string())?;
+         self.validate_unmerged_rect(start_row, start_col, end_row, end_col)?;
++
++        // A cell width belongs to its whole column and a height to its whole
++        // row. Refuse before mutation whenever the resize would affect cells
++        // outside the paste rectangle.
++        let mut geometry_changed=false;
++        for source_row in 0..data.source_rows {
++            for source_col in 0..data.source_cols {
++                let cell=self.cell_at(start_row+source_col,start_col+source_row).ok_or("대상 셀을 찾을 수 없습니다")?;
++                if cell.width != data.source_row_heights[source_row as usize] {
++                    if start_row != 0 || end_row != self.row_count-1 {
++                        return Err("셀 너비를 보존하면 선택 범위 밖의 셀도 바뀝니다. 전체 행을 선택하거나 새 표로 붙여넣으세요".to_string());
++                    }
++                    geometry_changed=true;
++                }
++                if cell.height != data.source_column_widths[source_col as usize] {
++                    if start_col != 0 || end_col != self.col_count-1 {
++                        return Err("셀 높이를 보존하면 선택 범위 밖의 셀도 바뀝니다. 전체 열을 선택하거나 새 표로 붙여넣으세요".to_string());
++                    }
++                    geometry_changed=true;
++                }
++            }
++        }
++        if geometry_changed {
++            let mut widths=self.get_column_widths();
++            let mut heights=self.get_row_heights();
++            if widths.len()!=self.col_count as usize || heights.len()!=self.row_count as usize {
++                return Err("대상 표의 행 또는 열 크기를 확인할 수 없습니다".to_string());
++            }
++            for i in 0..data.source_rows as usize { widths[start_col as usize+i]=data.source_row_heights[i]; }
++            for i in 0..data.source_cols as usize { heights[start_row as usize+i]=data.source_column_widths[i]; }
++            if widths.iter().try_fold(0u32,|sum,&x|sum.checked_add(x)).is_none() || heights.iter().try_fold(0u32,|sum,&x|sum.checked_add(x)).is_none() {
++                return Err("바꾼 표의 크기가 허용 범위를 넘습니다".to_string());
++            }
++        }
+ 
+         let mut changed = Vec::with_capacity((target_rows as usize) * (target_cols as usize));
+         for source_row in 0..data.source_rows {
+@@ -1334,11 +1409,43 @@
+                     paragraphs.push(Paragraph::new_empty());
+                 }
+                 let para_count = paragraphs.len();
+-                self.cells[cell_idx].paragraphs = paragraphs;
++                let target = &mut self.cells[cell_idx];
++                // Preflight above guarantees these dimensions cannot resize
++                // any cells outside the target rectangle.
++                let (row,col,row_span,col_span)=(target.row,target.col,target.row_span,target.col_span);
++                let width=data.source_row_heights[source_row as usize];
++                let height=data.source_column_widths[source_col as usize];
++                let mut replacement=data.cell_attributes[source_row as usize][source_col as usize].clone();
++                replacement.row=row; replacement.col=col; replacement.row_span=row_span; replacement.col_span=col_span;
++                replacement.width=width; replacement.height=height; replacement.paragraphs=paragraphs;
++                if replacement.raw_list_extra.len() >= 4 {
++                    replacement.raw_list_extra[0..4].copy_from_slice(&width.to_le_bytes());
++                }
++                *target=replacement;
+                 changed.push((cell_idx, para_count));
+             }
+         }
+ 
++        // Subtract the target from each existing zone without changing the
++        // relative overlay order of anything outside it, then append the
++        // transposed copied zones in their original order.
++        let mut zones=Vec::new();
++        for zone in &self.zones {
++            let sr=zone.start_row.max(start_row);let sc=zone.start_col.max(start_col);
++            let er=zone.end_row.min(end_row);let ec=zone.end_col.min(end_col);
++            if sr>er || sc>ec {zones.push(zone.clone());continue;}
++            let mut add=|r0:u16,c0:u16,r1:u16,c1:u16|zones.push(TableZone{start_row:r0,start_col:c0,end_row:r1,end_col:c1,border_fill_id:zone.border_fill_id});
++            if zone.start_row<sr {add(zone.start_row,zone.start_col,sr-1,zone.end_col);}
++            if er<zone.end_row {add(er+1,zone.start_col,zone.end_row,zone.end_col);}
++            if zone.start_col<sc {add(sr,zone.start_col,er,sc-1);}
++            if ec<zone.end_col {add(sr,ec+1,er,zone.end_col);}
++        }
++        for zone in &data.zones {
++            zones.push(TableZone{start_row:start_row+zone.start_col,start_col:start_col+zone.start_row,
++                end_row:start_row+zone.end_col,end_col:start_col+zone.end_row,border_fill_id:zone.border_fill_id});
++        }
++        self.zones=zones;
++        if geometry_changed { self.update_ctrl_dimensions(); }
+         Ok(changed)
+     }
+ 
+--- a/src/model/table/tests.rs
++++ b/src/model/table/tests.rs
+@@ -1130,8 +1130,40 @@
+ // === transpose copy/paste 테스트 ===
+ 
+ #[test]
++fn transpose_copies_cell_format_and_zone_without_touching_outside_layers() {
++    let mut table=make_table(4,4);
++    for cell in &mut table.cells { cell.height=cell.width; }
++    let src=table.cell_index_at(0,1).unwrap();
++    table.cells[src].border_fill_id=12;
++    table.cells[src].padding.left=321;
++    table.zones=vec![TableZone{start_row:0,start_col:0,end_row:3,end_col:3,border_fill_id:5},
++        TableZone{start_row:0,start_col:1,end_row:0,end_col:1,border_fill_id:9}];
++    let copied=table.copy_transpose_range(0,0,1,1).unwrap();
++    table.paste_transposed_cells(2,2,&copied).unwrap();
++    let target=table.cell_at(3,2).unwrap();
++    assert_eq!((target.border_fill_id,target.padding.left),(12,321));
++    let layers=|r,c|table.zones.iter().filter(|z|z.start_row<=r&&r<=z.end_row&&z.start_col<=c&&c<=z.end_col).map(|z|z.border_fill_id).collect::<Vec<_>>();
++    assert_eq!(layers(3,2),vec![5,9]);
++    assert_eq!(layers(0,1),vec![5,9]);
++    assert_eq!(layers(3,1),vec![5]);
++    assert_eq!(layers(2,3),vec![5]);
++}
++
++#[test]
++fn transpose_invalid_zone_is_rejected_before_any_mutation() {
++    let mut table=make_table(2,2);
++    set_cell_text(&mut table,0,0,"unchanged");
++    let mut copied=table.copy_transpose_range(0,0,0,0).unwrap();
++    copied.zones.push(TableZone{start_row:0,start_col:0,end_row:1,end_col:0,border_fill_id:1});
++    assert!(table.paste_transposed_cells(1,1,&copied).is_err());
++    assert_eq!(cell_text(&table,0,0),"unchanged");
++    assert_eq!(cell_text(&table,1,1),"");
++}
++
++#[test]
+ fn test_transpose_copy_paste_4x2_to_2x4() {
+     let mut table = make_table(4, 6);
++    for cell in &mut table.cells { cell.height=cell.width; }
+     for r in 0..4u16 {
+         for c in 0..2u16 {
+             set_cell_text(&mut table, r, c, &format!("s{r}{c}"));
+--- a/src/document_core/mod.rs
++++ b/src/document_core/mod.rs
+@@ -119,6 +119,9 @@
+ /// 표 셀 행/열 바꿈 전용 내부 버퍼
+ pub(crate) struct TableTransposeClipboard {
+     pub(crate) data: TableTransposeData,
++    pub(crate) border_fills: Vec<(u16, crate::model::style::BorderFill)>,
++    /// Reject paste if the copied paragraphs' document-local resources changed.
++    pub(crate) resource_fingerprint: [u8; 32],
+ }
+ 
+ /// [#2424] deferred cell edit가 이후 pagination job에 넘기는 최소 target descriptor.
+--- a/src/document_core/commands/table_ops.rs
++++ b/src/document_core/commands/table_ops.rs
+@@ -10,6 +10,30 @@
+ use crate::model::event::DocumentEvent;
+ use crate::model::path::{path_from_flat, PathSegment};
+ use crate::model::shape::common_obj_offsets;
++
++/// Copy-buffer paragraphs contain document-local font, shape and numbering
++/// references. Refuse rather than reuse stale IDs after a resource edit/undo.
++/// Cell/zone BorderFill values are separately owned by the clipboard.
++fn transpose_resource_fingerprint(info: &crate::model::document::DocInfo) -> [u8; 32] {
++    let mut h=blake3::Hasher::new();
++    for value in [format!("{:?}",info.font_faces),format!("{:?}",info.char_shapes),
++        format!("{:?}",info.para_shapes),format!("{:?}",info.styles),
++        format!("{:?}",info.tab_defs),format!("{:?}",info.numberings),format!("{:?}",info.bullets)] {
++        h.update(value.as_bytes());
++    }
++    for shape in &info.char_shapes {
++        let idx=shape.border_fill_id.checked_sub(1).map(|n| n as usize);
++        h.update(format!("{:?}",idx.and_then(|i|info.border_fills.get(i))).as_bytes());
++    }
++    *h.finalize().as_bytes()
++}
++
++fn transpose_plain_cell(cell: &crate::model::table::Cell) -> bool {
++    let known_extra = cell.raw_list_extra.is_empty() ||
++        (cell.raw_list_extra.len() == 13 && cell.raw_list_extra[4..].iter().all(|&b| b == 0));
++    known_extra && cell.field_name.is_none() && cell.paragraphs.iter().all(|p|
++        p.controls.is_empty() && p.field_ranges.is_empty() && p.orphan_field_ends.is_empty() && p.range_tags.is_empty())
++}
+ 
+ /// [#6388] 표 CTRL_HEADER raw 캐시의 한 필드를 제자리에 덧쓴다 — **raw 를 늘리지 않는다.**
+ ///
+@@ -842,15 +866,32 @@
+         end_row: u16,
+         end_col: u16,
+     ) -> Result<String, HwpError> {
++        self.ensure_table_cell_topology_supported(section_idx, parent_para_idx, control_idx)?;
+         let data = {
+             let table = self.get_table_mut(section_idx, parent_para_idx, control_idx)?;
++            table.validate_unmerged_rect(start_row, start_col, end_row, end_col).map_err(HwpError::RenderError)?;
++            for row in start_row..=end_row { for col in start_col..=end_col {
++                let idx=table.cell_index_at(row,col).ok_or_else(||HwpError::RenderError("셀을 찾을 수 없습니다".into()))?;
++                if !transpose_plain_cell(&table.cells[idx]) { return Err(HwpError::RenderError("필드나 개체가 있는 셀의 행/열 바꿈 복사는 아직 지원하지 않습니다".into())); }
++            }}
+             table
+                 .copy_transpose_range(start_row, start_col, end_row, end_col)
+                 .map_err(HwpError::RenderError)?
+         };
++        let mut ids=std::collections::BTreeSet::new();
++        for cell in data.cell_attributes.iter().flatten() { if cell.border_fill_id!=0 { ids.insert(cell.border_fill_id); } }
++        for zone in &data.zones { if zone.border_fill_id!=0 { ids.insert(zone.border_fill_id); } }
++        let mut border_fills=Vec::with_capacity(ids.len());
++        for id in ids {
++            let fill=self.document.doc_info.border_fills.get(id as usize-1)
++                .ok_or_else(||HwpError::RenderError("복사 셀의 테두리·배경 정보가 없습니다".into()))?;
++            if fill.fill.image.is_some() {return Err(HwpError::RenderError("그림 배경이 있는 셀의 행/열 바꿈 복사는 아직 지원하지 않습니다".into()));}
++            border_fills.push((id,fill.clone()));
++        }
++        let resource_fingerprint=transpose_resource_fingerprint(&self.document.doc_info);
+         let source_rows = data.source_rows;
+         let source_cols = data.source_cols;
+-        self.table_transpose_clipboard = Some(TableTransposeClipboard { data });
++        self.table_transpose_clipboard = Some(TableTransposeClipboard { data, border_fills, resource_fingerprint });
+ 
+         Ok(super::super::helpers::json_ok_with(&format!(
+             "\"sourceRows\":{},\"sourceCols\":{},\"targetRows\":{},\"targetCols\":{}",
+@@ -867,21 +908,48 @@
+         start_row: u16,
+         start_col: u16,
+     ) -> Result<String, HwpError> {
+-        let data = self
++        self.ensure_table_cell_topology_supported(section_idx, parent_para_idx, control_idx)?;
++        let clipboard = self
+             .table_transpose_clipboard
+             .as_ref()
+-            .ok_or_else(|| HwpError::RenderError("행/열 바꿈 복사 데이터가 없습니다".to_string()))?
+-            .data
+-            .clone();
++            .ok_or_else(|| HwpError::RenderError("행/열 바꿈 복사 데이터가 없습니다".to_string()))?;
++        if clipboard.resource_fingerprint != transpose_resource_fingerprint(&self.document.doc_info) {
++            return Err(HwpError::RenderError("문서 서식이 복사 후 변경되었습니다. 셀을 다시 복사해 주세요".into()));
++        }
++        let mut data=clipboard.data.clone();
++        let copied_fills=clipboard.border_fills.clone();
+ 
+         let source_rows = data.source_rows;
+         let source_cols = data.source_cols;
+-        let changed_cells = {
+-            let table = self.get_table_mut(section_idx, parent_para_idx, control_idx)?;
+-            table
+-                .paste_transposed_cells(start_row, start_col, &data)
+-                .map_err(HwpError::RenderError)?
+-        };
++        // Validate and mutate detached copies; the live table and style pool
++        // must remain unchanged if any bounds, object, or resource check fails.
++        let mut table = self.get_table_mut(section_idx,parent_para_idx,control_idx)?.clone();
++        let er=start_row.checked_add(data.source_cols.saturating_sub(1)).ok_or_else(||HwpError::RenderError("대상 범위가 너무 큽니다".into()))?;
++        let ec=start_col.checked_add(data.source_rows.saturating_sub(1)).ok_or_else(||HwpError::RenderError("대상 범위가 너무 큽니다".into()))?;
++        table.validate_unmerged_rect(start_row,start_col,er,ec).map_err(HwpError::RenderError)?;
++        for row in start_row..=er {for col in start_col..=ec {
++            let idx=table.cell_index_at(row,col).ok_or_else(||HwpError::RenderError("셀을 찾을 수 없습니다".into()))?;
++            if !transpose_plain_cell(&table.cells[idx]) {return Err(HwpError::RenderError("대상 셀에 필드나 개체가 있어 안전하게 붙일 수 없습니다".into()));}
++        }}
++        let mut fills=self.document.doc_info.border_fills.clone();
++        let mut ids=std::collections::BTreeMap::new();
++        for (old,fill) in copied_fills {
++            let index=if let Some(i)=fills.iter().position(|x|x==&fill){i}else{
++                if fills.len()>=u16::MAX as usize {return Err(HwpError::RenderError("문서 서식 개수 한도를 넘었습니다".into()));}
++                fills.push(fill);fills.len()-1
++            };
++            ids.insert(old,(index+1) as u16);
++        }
++        for cell in data.cell_attributes.iter_mut().flatten(){if cell.border_fill_id!=0 {cell.border_fill_id=*ids.get(&cell.border_fill_id).ok_or_else(||HwpError::RenderError("복사한 셀 서식이 없습니다".into()))?;}}
++        for zone in &mut data.zones {if zone.border_fill_id!=0 {zone.border_fill_id=*ids.get(&zone.border_fill_id).ok_or_else(||HwpError::RenderError("복사한 영역 서식이 없습니다".into()))?;}}
++        let changed_cells=table.paste_transposed_cells(start_row,start_col,&data).map_err(HwpError::RenderError)?;
++        let fills_changed=fills.len()!=self.document.doc_info.border_fills.len();
++        *self.get_table_mut(section_idx,parent_para_idx,control_idx)?=table;
++        if fills_changed {
++            self.document.doc_info.border_fills=fills;
++            self.document.doc_info.raw_stream_dirty=true;
++            self.rebuild_resolved_styles();
++        }
+ 
+         self.document.sections[section_idx].raw_stream = None;
+         self.reflow_table_cell_paragraphs(
+@@ -968,6 +1036,12 @@
+             ));
+         }
+ 
++        // Do not consume undo slots for the transaction. If creation or paste
++        // fails, restore the document and derived layout in one operation.
++        let before = self.document.clone();
++        let before_paths = self.text_reflowed_table_paths_for_snapshot();
++        let before_events = self.event_log.len();
++        let outcome = (|| -> Result<String, HwpError> {
+         let create_json =
+             self.create_table_native(section_idx, para_idx, char_offset, target_rows, target_cols)?;
+         let table_para_idx = json_u32(&create_json, "paraIdx")
+@@ -989,6 +1063,15 @@
+             "\"paraIdx\":{},\"controlIdx\":{},\"sourceRows\":{},\"sourceCols\":{},\"targetRows\":{},\"targetCols\":{}",
+             table_para_idx, table_control_idx, source_rows, source_cols, target_rows, target_cols
+         )))
++        })();
++        if outcome.is_err() {
++            self.document = before;
++            self.restore_text_reflowed_tables_from_snapshot(&before_paths);
++            self.event_log.truncate(before_events);
++            self.bump_bin_data_epoch();
++            self.rebuild_derived_state();
++        }
++        outcome
+     }
+ 
+     /// 행/열 바꿈 복사 버퍼 보유 여부.

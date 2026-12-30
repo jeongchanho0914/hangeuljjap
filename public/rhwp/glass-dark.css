@@ -1,0 +1,118 @@
+/* The optional dark mode keeps the same blue glass language as the light
+   workspace. The document paper and actual document colours are untouched. */
+html:root[data-theme-effective="dark"] {
+  --ui-bg:#182337; --ui-bg-light:#202e45;
+  --ui-surface:#22334e; --ui-surface-raised:#293c59; --ui-surface-muted:#1d2b42;
+  --ui-border:#516985; --ui-border-light:#58718e; --ui-border-subtle:#405771;
+  --ui-text:#eef5ff; --ui-text-secondary:#d5e5fa; --ui-text-muted:#c2d3e9;
+  --ui-text-hint:#b8cce6; --ui-text-placeholder:#b8cce6;
+  --ui-hover:#344d70; --ui-hover-strong:#3c587e; --ui-active:#496a97;
+  --ui-selected:#294d7b; --ui-menu-open:#3563b7; --ui-menu-open-border:#87b7ff;
+  --ui-toolbar-bg-start:#2a405e; --ui-toolbar-bg-end:#202f4a;
+  --doc-workspace:#1a2940; --doc-paper:#fff;
+  --ruler-bg:#263950; --ruler-body:#293c59; --ruler-tick:#bfd1e9;
+  --ruler-text:#e3efff; --ruler-marker:#a9d0ff;
+  --shadow-dropdown:0 14px 36px #081325a1;
+  --shadow-dialog:0 22px 60px #081325bf;
+}
+html[data-theme-effective="dark"] body,
+html[data-theme-effective="dark"] #studio-root {background:#182337;color:#eef5ff}
+html[data-theme-effective="dark"] #studio-header {
+  position:relative;z-index:5;
+  background:linear-gradient(112deg,rgba(43,64,94,.97),rgba(44,47,83,.95) 58%,rgba(35,59,86,.97));
+  box-shadow:0 5px 22px #0714265c,inset 0 1px #b4d2ff2e;
+  backdrop-filter:blur(20px) saturate(130%);-webkit-backdrop-filter:blur(20px) saturate(130%);
+}
+html[data-theme-effective="dark"] #menu-bar {background:#263954d9;border-color:#60799788}
+html[data-theme-effective="dark"] .menu-title {border-radius:7px}
+html[data-theme-effective="dark"] #icon-toolbar {
+  background:radial-gradient(190px circle at var(--glass-x,-300px) var(--glass-y,-300px),#a7cbff30,transparent 70%),linear-gradient(110deg,#2b4160e8,#353b61dc);
+  border-color:#728aab66;
+}
+html[data-theme-effective="dark"] #style-bar {background:#253752de;border-color:#728aab66}
+html[data-theme-effective="dark"] #icon-toolbar .tb-btn,
+html[data-theme-effective="dark"] #style-bar button {border-radius:7px}
+html[data-theme-effective="dark"][data-theme-skin] #icon-toolbar .tb-btn:hover {background:var(--ui-hover);border-color:transparent}
+html[data-theme-effective="dark"][data-theme-skin] #icon-toolbar .tb-btn:active {border-color:transparent;background:var(--ui-active)}
+html[data-theme-effective="dark"][data-theme-skin] #icon-toolbar .tb-scroll-nav {background:#293c59;border:1px solid #58718e;border-radius:7px;box-shadow:none}
+html[data-theme-effective="dark"][data-theme-skin] #icon-toolbar .tb-scroll-nav:hover:not(:disabled) {background:var(--ui-hover-strong)}
+html[data-theme-effective="dark"][data-theme-skin] #icon-toolbar .tb-scroll-nav:hover:not(:disabled):before {border-color:transparent}
+html[data-theme-effective="dark"][data-theme-skin] #icon-toolbar .tb-sep {background:#58718e;box-shadow:none}
+html[data-theme-effective="dark"] #icon-toolbar .tb-btn:focus-visible,
+html[data-theme-effective="dark"] #style-bar :is(button,input,select):focus-visible,
+html[data-theme-effective="dark"] .menu-title:focus-visible {outline:2px solid #a9d0ff;outline-offset:1px}
+html[data-theme-effective="dark"] #scroll-container {
+  background:radial-gradient(ellipse at 14% 18%,#315a8555,transparent 42%),radial-gradient(ellipse at 86% 25%,#51477955,transparent 44%),linear-gradient(140deg,#182940,#202d4a);
+}
+html[data-theme-effective="dark"] #scroll-content canvas.document-page-canvas,
+html[data-theme-effective="dark"] #scroll-content .page-placeholder {box-shadow:0 0 0 1px #6c84a655,0 18px 42px #09142685}
+html[data-theme-effective="dark"] #status-bar {background:#22344de8;border-color:#60799788;color:#d5e5fa}
+html[data-theme-effective="dark"] :is(.menu-dropdown,.md-sub-panel,.font-picker-menu,.context-menu,.sb-hl-palette,.form-combo-dropdown,.shape-picker,.sb-dropdown-menu,.tb-split-menu,.cp-panel) {
+  background:#22334ef5;color:#eef5ff;border:1px solid #6782a3aa;border-radius:10px;
+  box-shadow:0 14px 36px #081325a1,inset 0 1px #c7e0ff1c;
+  backdrop-filter:blur(18px) saturate(130%);-webkit-backdrop-filter:blur(18px) saturate(130%);
+}
+html[data-theme-effective="dark"] :is(.dialog-wrap,.find-dialog,.compare-dialog,.compare-inspector-window) {
+  background:#233550fa;color:#eef5ff;border:1px solid #6b87a9b3;border-radius:14px;
+  box-shadow:0 22px 60px #081325bf,inset 0 1px #c7e0ff1c;
+}
+html[data-theme-effective="dark"] :is(.dialog-title,.find-dialog-title,.compare-dialog-title,.compare-inspector-head,.cp-input-wrap) {
+  background:#304563;border-color:#627b9b;color:#eef5ff;
+}
+@media(prefers-reduced-transparency:reduce){
+  html[data-theme-effective="dark"] #studio-header {background:#273b58;backdrop-filter:none;-webkit-backdrop-filter:none}
+  html[data-theme-effective="dark"] :is(.menu-dropdown,.md-sub-panel,.font-picker-menu,.context-menu,.sb-hl-palette,.form-combo-dropdown,.shape-picker,.sb-dropdown-menu,.tb-split-menu,.cp-panel) {background:#22334e;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+
+/* Reviewed visible-glass enhancement */
+/* Match the glass treatment when the user has chosen dark mode. */
+html[data-theme-effective="dark"] #studio-header {
+  background:linear-gradient(112deg,#294f7a,#413d78 56%,#245672);
+  box-shadow:0 4px 22px #0714268a,inset 0 1px #d4e9ff55;
+}
+html[data-theme-effective="dark"] #menu-bar {background:rgba(25,42,66,.52);border-bottom-color:#a6c9f64d}
+html[data-theme-effective="dark"] #icon-toolbar {
+  background:radial-gradient(200px circle at var(--glass-x,-300px) var(--glass-y,-300px),#c4ddff4d,transparent 70%),linear-gradient(110deg,#315278aa,#443e75a8);
+}
+html[data-theme-effective="dark"] #icon-toolbar .tb-group:not([hidden]) {
+  background:linear-gradient(155deg,rgba(107,145,192,.35),rgba(27,44,71,.47));
+  border-radius:10px;
+  box-shadow:inset 0 0 0 1px #bbd8ff66,inset 0 1px #d7e9ff4d,0 3px 10px #07142640;
+}
+html[data-theme-effective="dark"] #style-bar {
+  background:linear-gradient(110deg,rgba(62,89,127,.75),rgba(52,55,99,.69));
+  border-color:#b4d1ff66;box-shadow:inset 0 1px #d7e9ff42,0 3px 12px #07142642;
+}
+@media(prefers-reduced-transparency:reduce){
+  html[data-theme-effective="dark"] #studio-header{background:#273b58;backdrop-filter:none;-webkit-backdrop-filter:none}
+  html[data-theme-effective="dark"] #icon-toolbar .tb-group:not([hidden]),html[data-theme-effective="dark"] #style-bar{background:#293c59;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+
+html[data-theme-effective="dark"] .sb-overflow-host.open .sb-overflow-panel {
+  color:#eef5ff;background:#22334ef5;border-color:#6782a3aa;
+  box-shadow:0 14px 36px #081325a1,inset 0 1px #c7e0ff1c;
+}
+@media (pointer:fine) and (prefers-reduced-motion:no-preference){
+  html[data-theme-effective="dark"] #icon-toolbar button:hover,
+  html[data-theme-effective="dark"] #style-bar button:hover {
+    transform:translate(var(--pull-x,0),var(--pull-y,0));
+  }
+}
+@media(prefers-reduced-transparency:reduce){
+  html[data-theme-effective="dark"] .sb-overflow-host.open .sb-overflow-panel{background:#22334e;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html[data-theme-effective="dark"] :is(.menu-dropdown,.md-sub-panel,.font-picker-menu,.context-menu,.sb-hl-palette,.form-combo-dropdown,.shape-picker,.sb-dropdown-menu,.tb-split-menu,.cp-panel,.dialog-wrap,.find-dialog,.compare-dialog,.compare-inspector-window,.sb-overflow-panel){background:#22334e}
+}
+/* Legacy chrome rules are more specific than generic popup rules. */
+html[data-theme-effective="dark"][data-theme-skin] #menu-bar :is(.menu-dropdown,.md-sub-panel){
+  background:#22334ef5;color:#eef5ff;border:1px solid #6782a3aa;border-radius:10px;
+  box-shadow:0 14px 36px #081325a1,inset 0 1px #c7e0ff1c;
+}
+@media(prefers-reduced-transparency:reduce){
+  html[data-theme-effective="dark"][data-theme-skin] #menu-bar :is(.menu-dropdown,.md-sub-panel){background:#22334e;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html[data-theme-effective="dark"][data-theme-skin] #menu-bar :is(.menu-dropdown,.md-sub-panel),
+  html[data-theme-effective="dark"] .sb-overflow-host.open .sb-overflow-panel{background:#22334e}
+}

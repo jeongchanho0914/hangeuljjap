@@ -1,0 +1,32 @@
+/** Validate planned hyperlink results and untouched document anchors. Run only
+ * inside the caller's snapshot transaction. */
+const P=JSON.parse,clone=x=>JSON.parse(JSON.stringify(x)),str=x=>JSON.stringify(x),safe=n=>Number.isSafeInteger(n)&&n>=0;
+const sameTarget=(a,b)=>str(a)===str(b);
+function fieldTarget(location){if(!location||!safe(location.sectionIndex)||!safe(location.paraIndex))throw Error('필드 위치를 확인할 수 없습니다.');const path=location.path??[];if(!Array.isArray(path))throw Error('필드 위치를 확인할 수 없습니다.');return {section:location.sectionIndex,para:location.paraIndex,cellPath:path.map(x=>{if(x.type!=='cell'||![x.controlIndex,x.cellIndex,x.paraIndex].every(safe))throw Error('필드 위치를 확인할 수 없습니다.');return [x.controlIndex,x.cellIndex,x.paraIndex]})}}
+function shift(plan,target,pos){let n=0;for(const hit of plan.jobs){if(!sameTarget(hit.target,target))continue;if(hit.start+hit.length<=pos)n+=Array.from(plan.replacement).length-hit.length;else if(hit.start<pos)throw Error('개체가 바꾸기 범위와 겹칩니다.')}return n}
+function groupList(target,model,starts){let list=0,para=target.para;if(!safe(starts[target.section]))throw Error('개체 목록을 확인할 수 없습니다.');for(const [ci,cell,cp] of target.cellPath){const entries=model.lists.filter(v=>v.isCell===true&&v.sectionIndex===target.section&&v.hostListId===list&&v.hostPara===para&&v.controlIndex===ci&&v.cellIndex===cell);if(entries.length!==1||!safe(entries[0].listId))throw Error('표 셀의 개체 목록을 확인할 수 없습니다.');list=entries[0].listId;para=cp}if(!target.cellPath.length)para+=starts[target.section];return {list,para}}
+export function prepareOwnLinks(doc,plan){
+ const groups=new Map();for(const job of plan.jobs.filter(j=>j.own)){const key=str([job.target,job.own.id]);if(!groups.has(key))groups.set(key,{target:job.target,own:job.own,jobs:[]});groups.get(key).jobs.push(job)}
+ const results=[];for(const g of groups.values()){
+  const links=P(doc.getHyperlinkContext(str(g.target)))?.links;if(!Array.isArray(links))throw Error('링크 정보를 확인할 수 없습니다.');const found=links.filter(x=>x.fieldId===g.own.id);if(found.length!==1)throw Error('링크 정보를 확인할 수 없습니다.');const link=found[0],chars=Array.from(link.text??'');if(!safe(link.start)||!safe(link.end)||link.start!==g.own.start||link.end!==g.own.end||chars.length!==link.end-link.start||typeof link.uri!=='string')throw Error('링크 범위를 확인할 수 없습니다.');
+  for(const job of [...g.jobs].sort((a,b)=>b.start-a.start)){const a=job.start-link.start,b=a+job.length;if(a<0||b>chars.length||chars.slice(a,b).join('')!==job.text)throw Error('링크 검색 결과가 바뀌었습니다.');chars.splice(a,job.length,...Array.from(plan.replacement))}
+  const start=link.start+shift(plan,g.target,link.start),text=chars.join('');results.push({target:g.target,id:link.fieldId,originalStart:link.start,start,end:start+chars.length,text,uri:link.uri,deleted:!chars.length});
+ }return results;
+}
+export function verifyOwnLinks(doc,specs){for(const spec of specs){const links=P(doc.getHyperlinkContext(str(spec.target)))?.links;if(!Array.isArray(links))throw Error('바뀐 링크를 확인할 수 없습니다.');const matches=links.filter(x=>x.fieldId===spec.id);if(spec.deleted){if(matches.length)throw Error('삭제한 링크가 남아 있어 작업을 취소했습니다.');continue}if(matches.length!==1)throw Error('바뀐 링크를 확인할 수 없습니다.');const link=matches[0];if(link.start!==spec.start||link.end!==spec.end||link.text!==spec.text||link.uri!==spec.uri)throw Error('링크 주소나 범위가 달라져 작업을 취소했습니다.')}}
+export function linkedMetadata(doc,plan,specs,expectShift=false){
+ const fields=P(doc.getFieldList()),memos=P(doc.getMemoList()),bookmarks=P(doc.getBookmarks()),controls=P(doc.getControls()),model=P(doc.getCursorModel()),starts=P(doc.getSectionStarts());if(![fields,memos,bookmarks,controls,starts,model?.lists].every(Array.isArray))throw Error('문서의 연결 정보를 확인할 수 없습니다.');
+ const targetMap=new Map();for(const hit of plan.jobs){const key=str(hit.target);if(targetMap.has(key))continue;const location=groupList(hit.target,model,starts);if([...targetMap.values()].some(x=>str(x.location)===str(location)))throw Error('문서의 개체 위치가 모호합니다.');targetMap.set(key,{target:hit.target,location})}
+ const ownField=(f,target)=>specs.some(s=>s.id===f.fieldId&&sameTarget(s.target,target));
+ const fieldOut=[];for(const f of fields){const x=clone(f),target=fieldTarget(f.location);if(!safe(x.startCharIdx)||!safe(x.endCharIdx))throw Error('필드 범위를 확인할 수 없습니다.');if(ownField(f,target))continue;if(expectShift){const a=shift(plan,target,x.startCharIdx),b=shift(plan,target,x.endCharIdx);if(a!==b)throw Error('필드가 바꾸기 범위와 겹칩니다.');x.startCharIdx+=a;x.endCharIdx+=b}delete x.startPos;delete x.endPos;fieldOut.push(x)}
+ const memoOut=memos.map(m=>{const x=clone(m),target=fieldTarget({sectionIndex:m.sectionIndex,paraIndex:m.paraIndex,path:m.path});if(!safe(x.startCharIdx)||!safe(x.endCharIdx))throw Error('메모 범위를 확인할 수 없습니다.');if(expectShift){const a=shift(plan,target,x.startCharIdx),b=shift(plan,target,x.endCharIdx);if(a!==b)throw Error('메모가 바꾸기 범위와 겹칩니다.');x.startCharIdx+=a;x.endCharIdx+=b}delete x.page;return x});
+ const markOut=bookmarks.map(b=>{const x=clone(b);if(![x.sec,x.para,x.charPos].every(safe))throw Error('책갈피 위치를 확인할 수 없습니다.');if(expectShift)x.charPos+=shift(plan,{section:x.sec,para:x.para,cellPath:[]},x.charPos);return x});
+ const ctrlOut=[],removed=new Map();for(const c of controls){const x=clone(c);if(![x.list,x.para,x.pos].every(safe))throw Error('개체 위치를 확인할 수 없습니다.');let char=P(doc.getCharIndexAtStreamPos(x.list,x.para,x.pos))?.charIndex;if(!safe(char))throw Error('개체 위치를 확인할 수 없습니다.');const mapped=[...targetMap.values()].find(v=>v.location.list===x.list&&v.location.para===x.para);
+  const own=x.ctrlId===''&&mapped?specs.find(s=>sameTarget(s.target,mapped.target)&&char===(expectShift?s.originalStart:s.start)&&(!s.deleted||expectShift)):null;
+  if(own){const k=str([own.target,own.id]);removed.set(k,(removed.get(k)??0)+1);continue}
+  if(expectShift&&!['secd','cold'].includes(x.ctrlId)&&mapped)char+=shift(plan,mapped.target,char);delete x.pos;delete x.controlIndex;if(x.ctrlId==='tbl'&&x.props)delete x.props.Height;x.charIndex=char;ctrlOut.push(x);
+ }
+ for(const spec of specs){const expected=expectShift||!spec.deleted?1:0;if((removed.get(str([spec.target,spec.id]))??0)!==expected)throw Error('링크의 개체 위치를 확인할 수 없습니다.')}
+ return {fields:fieldOut,memos:memoOut,bookmarks:markOut,controls:ctrlOut};
+}
+export function verifyLinkedMetadata(before,after){if(str(before)!==str(after))throw Error('다른 메모·필드·개체의 위치가 달라져 작업을 취소했습니다.')}

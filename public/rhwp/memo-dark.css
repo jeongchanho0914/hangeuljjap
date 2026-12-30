@@ -1,0 +1,13 @@
+/* Memo CSS owns layout in both modes; only its hard-coded light colours change here. */
+:root[data-theme-effective="dark"] :is(.memo-launcher,.memo-button,.memo-close){border-color:var(--ui-border-strong);color:var(--ui-text);background:var(--ui-surface-raised)}
+:root[data-theme-effective="dark"] :is(.memo-button,.memo-close):hover{background:var(--ui-hover-strong)}
+:root[data-theme-effective="dark"] .memo-panel{color:var(--ui-text);background:var(--ui-surface);border-color:var(--ui-border-strong)}
+:root[data-theme-effective="dark"] .memo-header{border-color:var(--ui-border)}
+:root[data-theme-effective="dark"] .memo-status{color:var(--ui-danger)}
+:root[data-theme-effective="dark"] :is(.memo-empty,.memo-readonly,.memo-meta){color:var(--ui-text-secondary)}
+:root[data-theme-effective="dark"] .memo-card{background:var(--ui-surface-raised);border-color:var(--ui-border)}
+:root[data-theme-effective="dark"] :is(.memo-input,.memo-author){color:var(--ui-text);background:var(--ui-bg);border-color:var(--ui-border-strong)}
+:root[data-theme-effective="dark"] .memo-primary{background:#7fa8ff;border-color:#7fa8ff;color:#25292f}
+:root[data-theme-effective="dark"] .memo-primary:hover{background:#a9c3ff;color:#25292f}
+@media(prefers-reduced-transparency:reduce){:root[data-theme-effective="dark"] .memo-panel{background:var(--ui-surface);backdrop-filter:none;-webkit-backdrop-filter:none}}
+:root[data-theme-effective="dark"] :is(.memo-panel :is(button,input,textarea),.memo-launcher):focus-visible{outline-color:#8bb8ff}
